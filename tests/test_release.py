@@ -2,6 +2,7 @@ import ast
 import io
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import threading
@@ -179,7 +180,8 @@ class InstallerScriptTests(unittest.TestCase):
 
 @unittest.skipIf(os.environ.get("QT_QPA_PLATFORM") is None, "precisa do Qt offscreen")
 class PanelMessageTests(unittest.TestCase):
-    def test_quit_message_reaches_the_panel(self) -> None:
+    def test_quit_message_from_another_process_reaches_the_panel(self) -> None:
+        """Como o instalador: ``GGUARD.exe --parar`` roda em outro processo."""
         try:
             from PySide6.QtCore import QCoreApplication
             from PySide6.QtWidgets import QApplication
@@ -188,29 +190,71 @@ class PanelMessageTests(unittest.TestCase):
         except ImportError:
             self.skipTest("PySide6 não está instalado")
         app = QApplication.instance() or QApplication([])
+        user = f"teste{os.getpid()}"
         with tempfile.TemporaryDirectory() as temp, patch.dict(
-            os.environ, {"GGUARD_DATA_DIR": temp, "USERNAME": f"teste{os.getpid()}"}
+            os.environ, {"GGUARD_DATA_DIR": temp, "USERNAME": user, "USER": user}
         ):
             panel = PanelInstance()
             self.assertTrue(panel.acquire())
             got: list[str] = []
             panel.on_show_requested = lambda: got.append("mostrar")
             panel.on_quit_requested = lambda: got.append("sair")
-            result: list[bool] = []
-            sender = threading.Thread(
-                target=lambda: result.append(PanelInstance.send_to_existing(QUIT_MESSAGE))
+            sender = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-c",
+                    "from gguard.control import QUIT_MESSAGE, _default_panel_sender;"
+                    "print(_default_panel_sender(QUIT_MESSAGE))",
+                ],
+                cwd=str(ROOT),
+                env={**os.environ, "QT_QPA_PLATFORM": "offscreen"},
+                stdout=subprocess.PIPE,
+                text=True,
             )
-            sender.start()
-            deadline = time.monotonic() + 5
-            while not got and time.monotonic() < deadline:
+            deadline = time.monotonic() + 20
+            while sender.poll() is None and time.monotonic() < deadline:
                 QCoreApplication.processEvents()
                 time.sleep(0.02)
-            sender.join(5)
+            for _ in range(50):  # últimos sinais depois que o outro lado saiu
+                QCoreApplication.processEvents()
+                time.sleep(0.01)
+            output = sender.communicate(timeout=10)[0]
             panel.release()  # Windows: soltar a trava antes de apagar a pasta
+            self.assertEqual(output.strip(), "True")
             self.assertEqual(got, ["sair"])
-            self.assertEqual(result, [True])
             del app
 
+    def test_connection_without_request_does_nothing(self) -> None:
+        try:
+            from PySide6.QtCore import QCoreApplication
+            from PySide6.QtNetwork import QLocalSocket
+            from PySide6.QtWidgets import QApplication
+
+            from gguard.gui import PanelInstance
+        except ImportError:
+            self.skipTest("PySide6 não está instalado")
+        app = QApplication.instance() or QApplication([])
+        user = f"vazio{os.getpid()}"
+        with tempfile.TemporaryDirectory() as temp, patch.dict(
+            os.environ, {"GGUARD_DATA_DIR": temp, "USERNAME": user, "USER": user}
+        ):
+            panel = PanelInstance()
+            self.assertTrue(panel.acquire())
+            got: list[str] = []
+            panel.on_show_requested = lambda: got.append("mostrar")
+            panel.on_quit_requested = lambda: got.append("sair")
+            socket = QLocalSocket()
+            socket.connectToServer(PanelInstance._name())
+            for _ in range(50):
+                QCoreApplication.processEvents()
+                time.sleep(0.01)
+            socket.disconnectFromServer()
+            for _ in range(50):
+                QCoreApplication.processEvents()
+                time.sleep(0.01)
+            panel.release()
+            self.assertEqual(got, [])
+            del app
 
 if __name__ == "__main__":
     unittest.main()

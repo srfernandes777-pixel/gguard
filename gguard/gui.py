@@ -4129,8 +4129,9 @@ class PanelInstance:
             if QUIT_MESSAGE in message:
                 if self.on_quit_requested is not None:
                     self.on_quit_requested()
-            elif self.on_show_requested is not None:
+            elif SHOW_MESSAGE in message and self.on_show_requested is not None:
                 self.on_show_requested()
+            # Conexão sem pedido reconhecível: não faz nada.
 
         connection.readyRead.connect(handle)
         connection.disconnected.connect(handle)
@@ -4146,7 +4147,10 @@ class PanelInstance:
             return False
         socket.write(message)
         socket.flush()
-        socket.waitForBytesWritten(1500)
+        for _ in range(10):  # no Windows o envio pode sair em partes
+            if socket.bytesToWrite() == 0:
+                break
+            socket.waitForBytesWritten(300)
         # Espera o painel ler e fechar a conexão: desconectar antes pode perder
         # a mensagem no Windows.
         if not socket.waitForDisconnected(3000):
