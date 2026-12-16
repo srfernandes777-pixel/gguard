@@ -1,0 +1,76 @@
+# Histórico de versões
+
+## [1.0.1] — 2026-12-16
+
+### Menos alarme falso
+- O nome suspeito só conta em arquivos que rodam código ou carregam programas.
+  Imagens, presets (`.fst`), `.nfo` e textos com "crack" no nome não alertam mais.
+- "patcher" e "bypass" deixaram de contar sozinhos, porque são termos comuns em
+  áudio e plugins (o Patcher é um plugin do próprio FL Studio). "UAC bypass",
+  "AMSI bypass" e "crack patcher" continuam alertando.
+- As palavras da sua lista (`palavras-suspeitas.txt`) continuam valendo para
+  qualquer tipo de arquivo.
+
+### Novo
+- **Confiar…** direto nos últimos alertas, com vários de uma vez (Ctrl/Shift).
+- **Pastas ignoradas…**: pastas que a guarda, a verificação ao ligar e a agendada
+  não analisam. O anti-ransomware continua valendo nelas.
+
+## [1.0.0] — 2026-12-16
+
+Primeira versão estável, com instalador para Windows.
+
+### Instalação
+- **Instalador** (`GGUARD-1.0.0-instalador.exe`) só para o seu usuário, sem pedir
+  administrador. Cria o atalho no Menu Iniciar, opcionalmente o atalho na Área de
+  Trabalho e o "Iniciar com o Windows", e aparece em Aplicativos instalados para
+  desinstalar.
+- **Atualizar** por cima fecha o GGUARD com calma (`GGUARD.exe --parar`) e mantém
+  configurações, quarentena, histórico e assinaturas.
+- **Desinstalar** fecha tudo, remove os arquivos-isca e pergunta se deve apagar
+  também os dados. A resposta padrão é manter.
+- **Versão portátil** (`GGUARD-1.0.0-portatil.zip`): extraia e abra, sem instalar.
+- O executável traz nome, versão e descrição nas propriedades do arquivo, e as
+  notificações aparecem como **GGUARD**, não como "Python".
+- **Release automático**: ao enviar uma tag `v*`, o GitHub Actions roda os testes,
+  gera o instalador e o portátil e publica o Release.
+
+### Proteção (o que a 1.0 reúne)
+- **Guarda 24h** como serviço em segundo plano: funciona com o painel fechado,
+  reinicia sozinha se cair e tem cache de hashes.
+- **Regras de suspeita**: extensão dupla, nome invertido, programa disfarçado,
+  atalhos perigosos, scripts baixados, pirataria/cheats/ferramentas de ataque,
+  falso processo do Windows e pasta Inicializar. Termos de segurança (vírus,
+  malware…) ficam numa opção à parte.
+- **Pendrives e HDs externos**: verificação ao conectar e vigilância enquanto
+  estiverem conectados.
+- **Computador inteiro**, opcional, com filtro de tipos de risco.
+- **Anti-ransomware**: muitas renomeações ou regravações seguidas, notas de
+  resgate e arquivos-isca, com indicação do processo responsável.
+- **Programas abertos**: PowerShell escondido ou codificado, mshta, certutil,
+  regsvr32, macros que abrem prompt e correlação com arquivos recém-baixados.
+- **Assinaturas online** do MalwareBazaar (abuse.ch): atualização a cada 6 h com
+  chave grátis, base completa opcional e importação manual.
+- **Verificação completa agendada**: diária ou semanal, recupera o horário perdido
+  com o PC desligado e espera a tomada no notebook. Inclui o botão "Verificar agora".
+- **Quarentena** embaralhada e assinada, com restauração conferida e lista de
+  confiáveis.
+- **Auditoria** de tudo o que aconteceu, por quê e o que foi feito.
+- **Integridade**: a quarentena, os confiáveis e os registros têm assinatura HMAC
+  com chave protegida pelo Windows (DPAPI).
+
+## [0.12.0]
+- Verificação completa agendada e botão "Verificar agora".
+
+## [0.11.0] – [0.11.2]
+- Assinaturas online do MalwareBazaar.
+- Mensagens claras para chave recusada, bloqueio da rede/Cloudflare e e-mail não
+  confirmado.
+
+## [0.10.x]
+- Menu da bandeja legível, termos de segurança como opção e painel abrindo no
+  primeiro alerta logo após o boot.
+
+## Ciclos 1 a 3
+- Guarda como serviço, anti-ransomware, auditoria, vigilância de programas e
+  integridade dos dados.

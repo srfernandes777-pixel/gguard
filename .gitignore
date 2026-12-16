@@ -1,0 +1,29 @@
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.idea/
+.vscode/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+build/
+dist/
+*.spec
+*.tmp
+Relatórios/
+GGUARD.zip
+
+# Anotações pessoais e arquivos vazios da IDE
+Play.txt
+main.py
+
+# Relatórios exportados (contêm caminhos de arquivos do seu PC)
+gguard-relatorio*.json
+*.jsonl
+
+# Pacotes baixados/gerados
+*.zip
+*.whl
