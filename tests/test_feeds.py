@@ -174,13 +174,13 @@ class SignatureBookTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
             database = FeedDatabase(folder / "feed.sqlite3")
-            self.addCleanup(database.close)
             database.add_entries(parse_lines(RECENT_CSV.splitlines()), "teste")
             sample = folder / "amostras" / "fatura.exe"
             sample.parent.mkdir()
             sample.write_bytes(MALWARE_BYTES)
             book = SignatureBook({}, database)
             report = scan_path(sample.parent, book)
+            database.close()  # Windows: fechar antes de apagar a pasta
         self.assertEqual(report.results[0].status, ScanStatus.MATCH)
         self.assertEqual(report.results[0].signature_name, "AgentTesla (MalwareBazaar)")
 
@@ -360,7 +360,6 @@ class ServiceFeedTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             folder = Path(temp)
             database = FeedDatabase(folder / "feed.sqlite3")
-            self.addCleanup(database.close)
             save_auth_key(KEY, folder)
             updater = FeedUpdater(
                 database, folder=folder, opener=fake_opener(RECENT_CSV.encode())
@@ -375,6 +374,7 @@ class ServiceFeedTests(unittest.TestCase):
             entries = audit.read_entries(path=paths.audit)
             self.assertEqual(entries[-1].action, "assinaturas")
             self.assertEqual(entries[-1].outcome, "ok")
+            database.close()  # Windows: fechar antes de apagar a pasta
 
 
 class CliFeedTests(unittest.TestCase):

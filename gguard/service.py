@@ -444,6 +444,12 @@ class GuardService:
         self._guard = None
         if guard is not None:
             guard.stop()
+        # Fecha o banco das assinaturas online (reabre sozinho se a guarda voltar);
+        # no Windows um arquivo aberto impede apagar ou atualizar a pasta.
+        thread = self._feed_thread
+        if thread is not None and thread.is_alive():
+            thread.join(10)
+        self._feed_database.close()
 
     # ------------------------------------------------------ verificação agendada
     def scan_running(self) -> bool:

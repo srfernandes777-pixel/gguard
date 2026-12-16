@@ -162,7 +162,6 @@ class RealProcessTests(unittest.TestCase):
             paths = ServicePaths(data)
             panel = InstanceLock(paths.panel_lock)  # "painel aberto": serviço não abre outro
             self.assertTrue(panel.acquire())
-            self.addCleanup(panel.release)
             events: list = []
             processes: list = []
 
@@ -208,6 +207,7 @@ class RealProcessTests(unittest.TestCase):
                     client.stop()
                     for process in processes:
                         process.wait(15)
+                    panel.release()  # Windows: soltar antes de apagar a pasta
             self.assertFalse(is_locked(paths.lock))
             self.assertEqual(len(processes), 2)  # o original e o reiniciado
 

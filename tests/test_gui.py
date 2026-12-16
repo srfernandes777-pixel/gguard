@@ -1441,7 +1441,6 @@ class ServiceModeGuiTests(unittest.TestCase):
             paths = ServicePaths(data)
             panel_lock = InstanceLock(paths.panel_lock)
             self.assertTrue(panel_lock.acquire())
-            self.addCleanup(panel_lock.release)
             with patch.dict(os.environ, {"GGUARD_DATA_DIR": str(data)}):
                 settings = QSettings(str(root / "s.ini"), QSettings.Format.IniFormat)
                 settings.setValue("guard/folders", [str(watched)])
@@ -1472,6 +1471,7 @@ class ServiceModeGuiTests(unittest.TestCase):
                     if is_locked(paths.lock):
                         paths.command.write_text('{"id": "x", "acao": "parar"}', encoding="utf-8")
                         self.pump(lambda: not is_locked(paths.lock), 10)
+                    panel_lock.release()  # Windows: soltar antes de apagar a pasta
 
 
 @unittest.skipIf(QApplication is None, "PySide6 não está instalado")

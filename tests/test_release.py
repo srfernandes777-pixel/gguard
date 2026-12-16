@@ -193,7 +193,6 @@ class PanelMessageTests(unittest.TestCase):
         ):
             panel = PanelInstance()
             self.assertTrue(panel.acquire())
-            self.addCleanup(panel.release)
             got: list[str] = []
             panel.on_show_requested = lambda: got.append("mostrar")
             panel.on_quit_requested = lambda: got.append("sair")
@@ -207,6 +206,7 @@ class PanelMessageTests(unittest.TestCase):
                 QCoreApplication.processEvents()
                 time.sleep(0.02)
             sender.join(5)
+            panel.release()  # Windows: soltar a trava antes de apagar a pasta
             self.assertEqual(got, ["sair"])
             self.assertEqual(result, [True])
             del app
