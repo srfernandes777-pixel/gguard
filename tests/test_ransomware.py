@@ -294,9 +294,12 @@ class ProcessTests(unittest.TestCase):
                 "        f.write(os.urandom(1 << 20)); f.flush(); os.fsync(f.fileno())\n"
             )
             writer = subprocess.Popen([sys.executable, "-c", script, str(Path(temp_dir) / "x")])
-            self.addCleanup(writer.wait, 10)
-            time.sleep(0.8)
-            suspects = top_writing_processes(sample_seconds=1.0, limit=5)
+            try:
+                time.sleep(0.8)
+                suspects = top_writing_processes(sample_seconds=1.0, limit=5)
+            finally:
+                writer.kill()
+                writer.wait(10)  # Windows: o arquivo precisa estar fechado antes de apagar
             self.assertIn(writer.pid, [suspect.pid for suspect in suspects])
 
     def test_terminate_process(self) -> None:

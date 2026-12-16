@@ -233,6 +233,11 @@ class GuardIntegrationTests(unittest.TestCase):
 class RealProcessTests(unittest.TestCase):
     """Processo de verdade com nome de powershell rodando comando “escondido”."""
 
+    @unittest.skipIf(
+        sys.platform == "win32",
+        "no Windows o atalho para o python.exe continua aparecendo como python.exe "
+        "(a detecção real do PowerShell foi validada à mão)",
+    )
     def test_real_hidden_encoded_powershell_is_caught(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             fake = Path(temp_dir) / ("powershell.exe" if sys.platform == "win32" else "powershell")

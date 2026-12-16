@@ -301,6 +301,8 @@ class IgnoredFoldersTests(unittest.TestCase):
                 self.assertTrue(guard.is_ignored(presets / "Crack Patcher.exe"))
                 self.assertFalse(guard.is_ignored(downloads / "KMSpico.exe"))
                 self.assertFalse(guard.is_ignored(Path(temp) / "Downloads2" / "x.exe"))
+                # Mesmo caminho escrito resolvido (como a guarda vê as pastas vigiadas).
+                self.assertTrue(guard.is_ignored(presets.resolve() / "Crack Patcher.exe"))
                 event = guard.run_scheduled_scan()
                 guard.notify_path(presets / "Crack Patcher.exe")
                 self.assertNotIn(presets / "Crack Patcher.exe", guard._pending)

@@ -452,9 +452,15 @@ class RealTimeGuard:
     # ------------------------------------------------------- pastas ignoradas
     def set_ignored_folders(self, folders: Iterable[Path]) -> None:
         """Pastas que não são analisadas (o anti-ransomware continua valendo nelas)."""
-        self._ignored = tuple(
-            os.path.normcase(os.path.abspath(str(folder))).rstrip("\\/") for folder in folders
-        )
+        normalized = []
+        for folder in folders:
+            # realpath expande nomes curtos do Windows (RUNNER~1 → runneradmin), que é
+            # como os caminhos chegam da guarda (pastas vigiadas já resolvidas).
+            for variant in (os.path.abspath(str(folder)), os.path.realpath(str(folder))):
+                text = os.path.normcase(variant).rstrip("\\/")
+                if text not in normalized:
+                    normalized.append(text)
+        self._ignored = tuple(normalized)
 
     @property
     def ignored_folders(self) -> list[Path]:
@@ -463,8 +469,14 @@ class RealTimeGuard:
     def is_ignored(self, path: Path) -> bool:
         if not self._ignored:
             return False
-        text = os.path.normcase(os.path.abspath(str(path)))
-        return any(text == folder or text.startswith(folder + os.sep) for folder in self._ignored)
+        texts = [os.path.normcase(os.path.abspath(str(path)))]
+        if "~" in texts[0]:
+            texts.append(os.path.normcase(os.path.realpath(str(path))))
+        return any(
+            text == folder or text.startswith(folder + os.sep)
+            for text in texts
+            for folder in self._ignored
+        )
 
     # -------------------------------------------------- verificação agendada
     def _scheduled_candidates(self, whole: bool) -> Iterable[tuple[Path, bool]]:

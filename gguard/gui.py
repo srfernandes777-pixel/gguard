@@ -4113,21 +4113,29 @@ class PanelInstance:
         connection = self._server.nextPendingConnection()
         if connection is None:
             return
-        connection.disconnected.connect(connection.deleteLater)
+        handled = [False]
 
         def handle() -> None:
+            # Lê na primeira chance: chegou dado OU o outro lado já desconectou
+            # (no Windows a desconexão pode ser processada antes do readyRead).
+            if handled[0]:
+                return
             message = bytes(connection.readAll().data())
+            if not message and connection.state() == QLocalSocket.LocalSocketState.ConnectedState:
+                return  # ainda não chegou nada: espera o próximo sinal
+            handled[0] = True
             connection.disconnectFromServer()
+            connection.deleteLater()
             if QUIT_MESSAGE in message:
                 if self.on_quit_requested is not None:
                     self.on_quit_requested()
             elif self.on_show_requested is not None:
                 self.on_show_requested()
 
+        connection.readyRead.connect(handle)
+        connection.disconnected.connect(handle)
         if connection.bytesAvailable():
             handle()
-        else:
-            connection.readyRead.connect(handle)
 
     @classmethod
     def send_to_existing(cls, message: bytes) -> bool:
@@ -4138,8 +4146,11 @@ class PanelInstance:
             return False
         socket.write(message)
         socket.flush()
-        socket.waitForBytesWritten(500)
-        socket.disconnectFromServer()
+        socket.waitForBytesWritten(1500)
+        # Espera o painel ler e fechar a conexão: desconectar antes pode perder
+        # a mensagem no Windows.
+        if not socket.waitForDisconnected(3000):
+            socket.disconnectFromServer()
         return True
 
     def ask_existing_to_show(self) -> None:

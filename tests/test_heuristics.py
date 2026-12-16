@@ -14,6 +14,14 @@ def rules(findings) -> set[str]:
     return {finding.rule for finding in findings}
 
 
+
+def make_hidden(path: Path) -> None:
+    """Pasta oculta de verdade: no Windows o ponto no nome não esconde nada."""
+    if os.name == "nt":
+        import ctypes
+
+        ctypes.windll.kernel32.SetFileAttributesW(str(path), 0x2)  # FILE_ATTRIBUTE_HIDDEN
+
 class HeuristicTests(unittest.TestCase):
     def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()
@@ -97,6 +105,7 @@ class HeuristicTests(unittest.TestCase):
 
     def test_hidden_folder_replaced_by_shortcut(self) -> None:
         (self.root / ".Trabalhos").mkdir()
+        make_hidden(self.root / ".Trabalhos")
         self.write(".Trabalhos.lnk")
         (self.root / "Visivel").mkdir()
         self.write("autorun.inf", b"[autorun]\nopen=x.exe")

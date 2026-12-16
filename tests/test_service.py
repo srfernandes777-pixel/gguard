@@ -181,7 +181,9 @@ class RealProcessTests(unittest.TestCase):
                 try:
                     client.start()
                     self.assertTrue(client.is_running)
-                    self.assertEqual(client.watched_folders, [watched.resolve()])
+                    # Também aparecem as pastas protegidas contra ransomware (Documentos…),
+                    # que existem no Windows; o que importa é a pasta configurada.
+                    self.assertIn(watched.resolve(), client.watched_folders)
 
                     (watched / "Teste.pdf.exe.bat").write_bytes(b"x")
                     self.assertTrue(

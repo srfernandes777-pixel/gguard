@@ -1875,7 +1875,7 @@ class ScheduleUiTests(unittest.TestCase):
                 window._on_drive_event(
                     DriveEvent("verificacao-agendada", Path(""), report, checked=812)
                 )
-            self.assertIn("1 alerta(s) em 812 arquivo(s)", window.status_label.text())
+            self.assertIn("1 alerta(s) em 812 arquivo(s)", window.status_label.full_text)
             self.assertEqual(window.spider.state, "suspicious")
 
 

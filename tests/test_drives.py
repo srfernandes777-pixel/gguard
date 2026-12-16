@@ -1,4 +1,5 @@
 import hashlib
+import os
 import tempfile
 import time
 import unittest
@@ -9,6 +10,13 @@ from gguard.guard import RealTimeGuard
 from gguard.models import ScanStatus
 from gguard.signatures import SignatureRecord
 
+
+def make_hidden(path: Path) -> None:
+    """Pasta oculta de verdade: no Windows o ponto no nome não esconde nada."""
+    if os.name == "nt":
+        import ctypes
+
+        ctypes.windll.kernel32.SetFileAttributesW(str(path), 0x2)  # FILE_ATTRIBUTE_HIDDEN
 
 class DriveMonitorTests(unittest.TestCase):
     def test_reports_new_removable_and_new_fixed_drives(self) -> None:
@@ -46,6 +54,7 @@ class DriveScanTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
             (root / ".Fotos").mkdir()
+            make_hidden(root / ".Fotos")
             (root / ".Fotos.lnk").write_bytes(b"L")
             (root / "jogo.vbs").write_text("x", encoding="utf-8")
             (root / "musica.mp3").write_bytes(b"ID3")
