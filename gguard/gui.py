@@ -827,7 +827,7 @@ class GuardDialog(QDialog):
         self.setWindowTitle("Guarda 24h — GGUARD")
         self._on_trust = on_trust
         self._ignored = list(ignored_folders or [])
-        self.setMinimumSize(560, 720)
+        self.setMinimumSize(580, 760)
         self.setStyleSheet(self.STYLE)
         layout = QVBoxLayout(self)
 
@@ -1032,13 +1032,18 @@ class GuardDialog(QDialog):
         self.open_signatures_button.setEnabled(on_open_signatures is not None)
         if on_open_signatures is not None:
             self.open_signatures_button.clicked.connect(on_open_signatures)
+        # Duas fileiras: ações sobre o alerta selecionado e as outras janelas
+        # (numa fileira só, os textos ficavam cortados).
         history_buttons.addWidget(self.isolate_alert_button)
         history_buttons.addWidget(self.trust_alert_button)
         history_buttons.addStretch()
-        history_buttons.addWidget(self.open_signatures_button)
-        history_buttons.addWidget(open_audit)
-        history_buttons.addWidget(open_quarantine)
         layout.addLayout(history_buttons)
+        window_buttons = QHBoxLayout()
+        window_buttons.addWidget(self.open_signatures_button)
+        window_buttons.addWidget(open_audit)
+        window_buttons.addWidget(open_quarantine)
+        window_buttons.addStretch()
+        layout.addLayout(window_buttons)
         log_hint = QLabel(f"Histórico de detecções: {DETECTION_LOG_PATH}")
         log_hint.setObjectName("muted")
         log_hint.setWordWrap(True)

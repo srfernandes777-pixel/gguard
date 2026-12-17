@@ -18,9 +18,12 @@ Windows pode mostrar “O Windows protegeu o computador”. Clique em **Mais
 informações → Executar assim mesmo**. Instala só para o seu usuário, sem pedir
 administrador.
 
-- `GGUARD-{version}-instalador.exe` — instalador (atalho no Menu Iniciar,
+- `GGUARD-Instalador.exe` — instalador da versão {version} (atalho no Menu Iniciar,
   “Iniciar com o Windows”, desinstalar pelo Painel de Controle).
-- `GGUARD-{version}-portatil.zip` — sem instalar: extraia e abra `GGUARD.exe`.
+- `GGUARD-Portatil.zip` — sem instalar: extraia e abra `GGUARD.exe`.
+
+Link que sempre baixa a versão mais nova:
+`https://github.com/srfernandes777-pixel/gguard/releases/latest/download/GGUARD-Instalador.exe`
 """
 
 

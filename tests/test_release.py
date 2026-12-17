@@ -128,7 +128,8 @@ class ReleaseNotesTests(unittest.TestCase):
         section = release_notes.changelog_section(__version__, changelog)
         self.assertTrue(notes.startswith(section))
         self.assertGreater(len(section), 40)
-        self.assertIn(f"GGUARD-{__version__}-instalador.exe", notes)
+        self.assertIn("GGUARD-Instalador.exe", notes)
+        self.assertIn(__version__, notes)
         self.assertIn("Executar assim mesmo", notes)
         self.assertNotIn("## [", notes)  # só a seção desta versão
 
@@ -141,6 +142,13 @@ class ReleaseNotesTests(unittest.TestCase):
     def test_project_versions_agree(self) -> None:
         pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
         self.assertIn(f'version = "{__version__}"', pyproject)
+
+
+class ReleaseWorkflowTests(unittest.TestCase):
+    def test_release_uploads_fixed_names_used_by_the_site(self) -> None:
+        workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        for name in ("GGUARD-Instalador.exe", "GGUARD-Portatil.zip"):
+            self.assertIn(f"publicar\\{name}", workflow)
 
 
 class InstallerScriptTests(unittest.TestCase):

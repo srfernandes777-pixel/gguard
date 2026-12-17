@@ -40,24 +40,27 @@ jobs:
       - name: Gerar GGUARD.exe, instalador e portátil
         shell: cmd
         run: build.bat
-      - name: Conferir arquivos
+      - name: Nomes fixos para o link "última versão"
         shell: pwsh
         run: |
-          Get-ChildItem dist\GGUARD-*-instalador.exe, dist\GGUARD-*-portatil.zip -ErrorAction Stop |
-            ForEach-Object { "{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }
+          # O site aponta para releases/latest/download/GGUARD-Instalador.exe:
+          # com nome fixo, o link sempre baixa a versão mais nova.
+          $setup = Get-ChildItem dist\GGUARD-*-instalador.exe -ErrorAction Stop | Select-Object -First 1
+          $zip = Get-ChildItem dist\GGUARD-*-portatil.zip -ErrorAction Stop | Select-Object -First 1
+          New-Item -ItemType Directory -Force publicar | Out-Null
+          Copy-Item $setup.FullName publicar\GGUARD-Instalador.exe
+          Copy-Item $zip.FullName publicar\GGUARD-Portatil.zip
+          Get-ChildItem publicar | ForEach-Object { "{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }
       - name: Guardar como artefato
         uses: actions/upload-artifact@v4
         with:
           name: GGUARD-windows
-          path: |
-            dist/GGUARD-*-instalador.exe
-            dist/GGUARD-*-portatil.zip
+          path: publicar/*
       - name: Publicar release
         if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $files = Get-ChildItem dist\GGUARD-*-instalador.exe, dist\GGUARD-*-portatil.zip
-          gh release create "${{ github.ref_name }}" $files.FullName `
+          gh release create "${{ github.ref_name }}" publicar\GGUARD-Instalador.exe publicar\GGUARD-Portatil.zip `
             --title "GGUARD ${{ github.ref_name }}" --notes-file build/release-notes.md

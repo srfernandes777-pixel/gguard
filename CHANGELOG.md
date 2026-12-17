@@ -1,5 +1,15 @@
 # Histórico de versões
 
+## [1.0.2] — 2026-12-16
+
+- Release com nomes fixos (`GGUARD-Instalador.exe` e `GGUARD-Portatil.zip`): o link
+  "última versão" do site sempre baixa a mais nova.
+- Configurar: os botões de baixo foram para duas fileiras, porque numa só os textos
+  ficavam cortados.
+- Windows: pastas ignoradas também funcionam com nomes curtos de pasta (ex.: `DANIEL~1`),
+  e o pedido do instalador para fechar o GGUARD não se perde mais.
+- Uma conexão vazia ao painel não abre mais a janela.
+
 ## [1.0.1] — 2026-12-16
 
 ### Menos alarme falso

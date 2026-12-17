@@ -42,7 +42,8 @@ O GGUARD nunca apaga nada sozinho e nunca executa os arquivos analisados.
 
 ## Instalar (sem Python)
 
-Baixe o `GGUARD-x.y.z-instalador.exe` na página **Releases** do GitHub e abra.
+Baixe o `GGUARD-Instalador.exe` na página **Releases** do GitHub (ou em
+[ggpd.com.br/gguard.html](https://www.ggpd.com.br/gguard.html)) e abra.
 Ele instala só para o seu usuário (não pede administrador), cria o atalho no
 Menu Iniciar e pode deixar o GGUARD iniciando com o Windows. Como o instalador
 não tem assinatura digital paga, o Windows pode mostrar “O Windows protegeu o
@@ -52,8 +53,7 @@ computador”: clique em **Mais informações → Executar assim mesmo**.
   sozinho e mantém configurações, quarentena, histórico e assinaturas.
 - **Desinstalar:** Configurações → Aplicativos → GGUARD. Ele fecha tudo, tira os
   arquivos-isca e pergunta se deve apagar também os dados (padrão: manter).
-- **Sem instalar:** baixe o `GGUARD-x.y.z-portatil.zip`, extraia e abra
-  `GGUARD.exe`.
+- **Sem instalar:** baixe o `GGUARD-Portatil.zip`, extraia e abra `GGUARD.exe`.
 
 ## Início rápido (código-fonte)
 
@@ -97,7 +97,9 @@ identificador do aplicativo, então as notificações aparecem como **GGUARD**.
 
 O workflow **Release** (`.github/workflows/release.yml`) confere se a tag bate
 com a versão, roda os testes, gera o instalador e o portátil no Windows e
-publica o Release com as notas do CHANGELOG. Em **Actions → Release → Run
+publica o Release com as notas do CHANGELOG. No Release os arquivos têm nome
+fixo (`GGUARD-Instalador.exe` e `GGUARD-Portatil.zip`), então o link
+`…/releases/latest/download/GGUARD-Instalador.exe` sempre baixa a versão mais nova. Em **Actions → Release → Run
 workflow** dá para só gerar os arquivos para baixar, sem publicar.
 
 ### Detalhes do build
@@ -893,3 +895,8 @@ sem detecção e não classificados aparecem nas contagens, mas não são tratad
 como seguros. O importador lê o JSON como dados: não executa conteúdo nem abre
 caminhos/URLs encontrados no relatório. A versão atual limita a leitura a
 25 MiB e 100.000 resultados.
+
+## Licença
+
+Código aberto sob a [licença MIT](LICENSE). Fornecido no estado em que se
+encontra, sem garantias.
