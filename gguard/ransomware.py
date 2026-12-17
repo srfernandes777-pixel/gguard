@@ -36,6 +36,8 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .fileio import open_for_scan
+
 _LOG = logging.getLogger(__name__)
 
 WINDOW_SECONDS = 30.0
@@ -98,7 +100,7 @@ def shannon_entropy(data: bytes) -> float:
 
 def sample_entropy(path: Path, size: int = ENTROPY_SAMPLE) -> float | None:
     try:
-        with path.open("rb") as stream:
+        with open_for_scan(path) as stream:
             data = stream.read(size)
     except OSError:
         return None
@@ -442,7 +444,8 @@ def looks_like_sync(
 def canary_intact(path: Path) -> bool:
     """A isca ainda tem exatamente o conteúdo original?"""
     try:
-        return path.read_bytes() == CANARY_TEXT.encode("utf-8")
+        with open_for_scan(path) as stream:
+            return stream.read() == CANARY_TEXT.encode("utf-8")
     except OSError:
         return False
 

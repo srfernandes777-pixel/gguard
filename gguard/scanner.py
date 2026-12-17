@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from threading import Event
 
+from .fileio import open_for_scan
 from .hashcache import HashCache
 from .heuristics import analyze_file
 from .models import FileScanResult, HeuristicFinding, ScanReport, ScanStatus
@@ -68,7 +69,7 @@ def _iter_files(
 
 def _hash_file(path: Path, cancel_event: Event | None = None) -> str | None:
     digest = hashlib.sha256()
-    with path.open("rb") as file_to_scan:
+    with open_for_scan(path) as file_to_scan:
         while cancel_event is None or not cancel_event.is_set():
             chunk = file_to_scan.read(CHUNK_SIZE)
             if not chunk:

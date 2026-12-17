@@ -15,6 +15,7 @@ import sys
 import unicodedata
 from pathlib import Path
 
+from .fileio import open_for_scan
 from .models import HeuristicFinding
 from .paths import data_dir
 
@@ -286,7 +287,7 @@ def is_startup_path(path: Path) -> bool:
 
 def _read_head(path: Path, size: int) -> bytes:
     try:
-        with path.open("rb") as stream:
+        with open_for_scan(path) as stream:
             return stream.read(size)
     except OSError:
         return b""

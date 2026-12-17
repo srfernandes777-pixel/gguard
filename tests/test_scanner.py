@@ -101,7 +101,7 @@ class ScannerTests(unittest.TestCase):
                 cancel_event.set()
                 return b"parte"
 
-        with patch("gguard.scanner.Path.open", return_value=CancelOnRead()):
+        with patch("gguard.scanner.open_for_scan", return_value=CancelOnRead()):
             report = scan_path(target, {}, cancel_event=cancel_event)
 
         self.assertTrue(report.cancelled)

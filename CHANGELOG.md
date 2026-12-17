@@ -10,6 +10,15 @@
   inteira (ransomware) e de ferramentas do Windows (PowerShell…) não oferecem
   isolar nem confiar.
 
+### Correção importante (Windows)
+- O GGUARD não trava mais os arquivos que está analisando. Antes, enquanto ele lia
+  um arquivo, o Windows impedia outros programas de **renomear ou apagar** esse
+  arquivo, o que podia dar "arquivo em uso" quando o navegador terminava um
+  download (`.crdownload` → `.exe`) ou quando um programa salvava gravando num
+  temporário e renomeando (FL Studio, editores, Office). Agora ele abre os arquivos
+  do jeito dos antivírus (`FILE_SHARE_DELETE`), deixando os outros programas
+  trabalharem normalmente.
+
 ### Menos alarme falso de ransomware
 - `.wav` e `.bmp` saíram da regra do "conteúdo embaralhado": formas de onda do
   FL Studio e fotos já são aleatórias por natureza e disparavam alerta quando o
