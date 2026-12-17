@@ -23,6 +23,9 @@ GUARD_CANARIES_KEY = "guard/canaries"
 GUARD_PROCESSES_KEY = "guard/processes"
 GUARD_SECURITY_WORDS_KEY = "guard/security_words"
 GUARD_IGNORED_KEY = "guard/ignored"
+UPDATES_ENABLED_KEY = "updates/enabled"
+UPDATES_LAST_CHECK_KEY = "updates/last_check"
+UPDATES_NOTIFIED_KEY = "updates/notified"
 SCHEDULE_ENABLED_KEY = "schedule/enabled"
 SCHEDULE_FREQUENCY_KEY = "schedule/frequency"
 SCHEDULE_WEEKDAY_KEY = "schedule/weekday"
@@ -130,3 +133,16 @@ def save_schedule_config(settings: QSettings, config: ScheduleConfig) -> None:
     settings.setValue(SCHEDULE_WEEKDAY_KEY, config.weekday)
     settings.setValue(SCHEDULE_HOUR_KEY, config.hour)
     settings.setValue(SCHEDULE_SCOPE_KEY, config.scope)
+
+
+def updates_enabled(settings: QSettings) -> bool:
+    """Avisar quando houver versão nova (padrão: sim)."""
+    return _flag(settings, UPDATES_ENABLED_KEY, True)
+
+
+def updates_last_check(settings: QSettings) -> float | None:
+    try:
+        value = float(str(settings.value(UPDATES_LAST_CHECK_KEY, "")))
+    except (TypeError, ValueError):
+        return None
+    return value

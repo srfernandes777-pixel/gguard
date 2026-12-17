@@ -41,7 +41,7 @@ def list_drives() -> dict[Path, str]:
 def _list_windows_drives() -> dict[Path, str]:
     import ctypes
 
-    kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+    kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined,unused-ignore]
     # Sem isso, um leitor de cartão vazio abriria a janela "Não há disco".
     previous_mode = kernel32.SetErrorMode(0x0001)
     drives: dict[Path, str] = {}

@@ -54,6 +54,10 @@ computador”: clique em **Mais informações → Executar assim mesmo**.
 - **Desinstalar:** Configurações → Aplicativos → GGUARD. Ele fecha tudo, tira os
   arquivos-isca e pergunta se deve apagar também os dados (padrão: manter).
 - **Sem instalar:** baixe o `GGUARD-Portatil.zip`, extraia e abra `GGUARD.exe`.
+- **Versão nova:** uma vez por dia o GGUARD vê no GitHub se saiu versão nova e
+  avisa pela bandeja (ou peça em **Procurar atualizações**, no menu da bandeja).
+  Ele só avisa e abre a página oficial: nunca baixa nem instala nada sozinho, e
+  não envia nada sobre você. Dá para desligar em **Configurar**.
 
 ## Início rápido (código-fonte)
 

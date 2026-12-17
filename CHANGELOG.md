@@ -1,5 +1,17 @@
 # Histórico de versões
 
+## [Próxima versão] — ainda não publicada
+
+- **Aviso de versão nova**: uma vez por dia o GGUARD consulta no GitHub se saiu
+  versão nova e avisa pela bandeja; clicar no aviso abre a página oficial de
+  download. Ele **nunca baixa nem instala nada sozinho**, só aceita links do próprio
+  repositório e não envia nenhuma informação sua. Dá para procurar na hora em
+  **Procurar atualizações** (menu da bandeja) e desligar o aviso em Configurar.
+
+- Fechar o painel logo depois de uma consulta do ClamAV ou de uma análise não
+  derruba mais o programa. O Qt avisa que uma tarefa em segundo plano terminou um
+  instante antes de ela acabar de fato; agora o painel espera esse instante.
+
 ## [1.1.0] — 2026-12-17
 
 ### Novo

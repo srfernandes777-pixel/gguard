@@ -3,6 +3,7 @@ import math
 import os
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -117,6 +118,9 @@ from .settings import (
     GUARD_PROCESSES_KEY,
     GUARD_RANSOMWARE_KEY,
     GUARD_SECURITY_WORDS_KEY,
+    UPDATES_ENABLED_KEY,
+    UPDATES_LAST_CHECK_KEY,
+    UPDATES_NOTIFIED_KEY,
     guard_canaries,
     guard_ignored_folders,
     guard_processes,
@@ -126,6 +130,8 @@ from .settings import (
     save_schedule_config,
     schedule_config,
     settings_file_argument,
+    updates_enabled,
+    updates_last_check,
 )
 from .signatures import SignatureFormatError
 from .theme import (
@@ -140,6 +146,7 @@ from .theme import (
     make_icon,
     paint_neon_background,
 )
+from .updates import UpdateError, UpdateInfo, check_due, fetch_latest, safe_release_url
 
 LOGO_PATH = Path(__file__).parent / "data" / "gguard-logo.png"
 FONT_SCALE = 1.03
@@ -368,6 +375,39 @@ class ScanWorker(QObject):
             self.finished.emit(None, str(error))
         else:
             self.finished.emit(report, None)
+
+
+def _retire_thread(thread: QThread | None) -> None:
+    """Solta uma thread que avisou "terminei".
+
+    O Qt emite ``finished`` um instante ANTES de a thread acabar de fato. Se a
+    janela (dona da thread) fosse destruída nesse instante, o Qt derrubaria o
+    programa ("QThread: Destroyed while thread is still running"). Esperar aqui
+    leva milissegundos.
+    """
+    if thread is None:
+        return
+    thread.wait(5000)
+    thread.deleteLater()
+
+
+class UpdateCheckThread(QThread):
+    """Consulta o GitHub fora da tela (nunca baixa nada)."""
+
+    found = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, manual: bool, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.manual = manual
+
+    def run(self) -> None:
+        try:
+            self.found.emit(fetch_latest())
+        except UpdateError as error:
+            self.failed.emit(str(error))
+        except Exception as error:  # pragma: no cover - nunca derruba o painel
+            self.failed.emit(f"erro inesperado: {error}")
 
 
 class ClamAVStatusThread(QThread):
@@ -827,6 +867,7 @@ class GuardDialog(QDialog):
         on_scan_now: Callable[[], bool] | None = None,
         on_trust: Callable[[list[tuple[Path, str]]], bool] | None = None,
         ignored_folders: list[Path] | None = None,
+        notify_updates: bool = True,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Guarda 24h — GGUARD")
@@ -947,6 +988,16 @@ class GuardDialog(QDialog):
         )
         layout.addWidget(self.security_words_checkbox)
         self._build_schedule(layout, schedule or ScheduleConfig(), schedule_status, on_scan_now)
+
+        self.updates_checkbox = QCheckBox(
+            "Avisar quando houver versão nova do GGUARD (consulta o GitHub 1 vez por dia)"
+        )
+        self.updates_checkbox.setChecked(notify_updates)
+        self.updates_checkbox.setToolTip(
+            "Só avisa e abre a página oficial de download: o GGUARD nunca baixa nem "
+            "instala nada sozinho. Nenhuma informação sua é enviada."
+        )
+        layout.addWidget(self.updates_checkbox)
 
         self.autostart_checkbox = QCheckBox(
             "Iniciar com o Windows (abre direto na bandeja, já de guarda)"
@@ -2061,8 +2112,18 @@ class GGuardWindow(QMainWindow):
         self._tray_hint_shown = False
         self.tray: QSystemTrayIcon | None = None
         self._build_ui()
+        self._update_thread: UpdateCheckThread | None = None
+        self.available_update: UpdateInfo | None = None
+        self._update_message_at = float("-inf")
         if enable_tray and QSystemTrayIcon.isSystemTrayAvailable():
             self._build_tray()
+            # Atualizações: 1,5 min depois de abrir e depois de hora em hora vê se
+            # já passou 1 dia desde a última consulta.
+            self._update_timer = QTimer(self)
+            self._update_timer.setInterval(3600 * 1000)
+            self._update_timer.timeout.connect(self.check_for_updates)
+            self._update_timer.start()
+            QTimer.singleShot(90 * 1000, self.check_for_updates)
         self._update_guard_ui()
         self._center_on_screen()
 
@@ -2800,6 +2861,7 @@ class GGuardWindow(QMainWindow):
 
     @Slot()
     def _on_clamav_status_thread_finished(self) -> None:
+        _retire_thread(self._clamav_status_thread)
         self._clamav_status_thread = None
         if (
             self._clamav_status is None
@@ -3391,6 +3453,7 @@ class GGuardWindow(QMainWindow):
 
     @Slot()
     def _on_thread_finished(self) -> None:
+        _retire_thread(self._thread)
         self._thread = None
         self._worker = None
         self._cancel_event = None
@@ -3743,6 +3806,87 @@ class GGuardWindow(QMainWindow):
         self.status_label.setText("⏳ Verificação completa em andamento (segundo plano)…")
         return True
 
+    # ------------------------------------------------------ atualizações
+    def check_for_updates(self, manual: bool = False) -> bool:
+        """Consulta o GitHub numa thread (automático: no máximo 1 vez por dia)."""
+        if self._update_thread is not None:
+            return False
+        if not manual and (
+            not updates_enabled(self._settings)
+            or not check_due(updates_last_check(self._settings))
+        ):
+            return False
+        thread = UpdateCheckThread(manual, self)
+        thread.found.connect(lambda info: self._on_update_found(info, manual))
+        thread.failed.connect(lambda message: self._on_update_failed(message, manual))
+        thread.finished.connect(self._on_update_thread_finished)
+        self._update_thread = thread
+        thread.start()
+        return True
+
+    @Slot()
+    def _on_update_thread_finished(self) -> None:
+        _retire_thread(self._update_thread)
+        self._update_thread = None
+
+    def _on_update_found(self, info: UpdateInfo, manual: bool) -> None:
+        self._settings.setValue(UPDATES_LAST_CHECK_KEY, time.time())
+        if not info.is_newer:
+            self.available_update = None
+            if self.tray is not None:
+                self._tray_update_action.setVisible(False)
+            if manual:
+                _show_themed_message(
+                    self,
+                    "Atualizações",
+                    f"Você já está com a versão mais recente do GGUARD ({info.current}).",
+                    QMessageBox.Icon.Information,
+                )
+            return
+        self.available_update = info
+        text = (
+            f"A versão {info.version} do GGUARD está disponível (você usa a {info.current}). "
+            "Clique para abrir a página de download."
+        )
+        self.status_label.setText(f"⬆ Versão {info.version} disponível: veja na bandeja.")
+        if self.tray is not None:
+            self._tray_update_action.setText(f"⬆ Baixar a versão {info.version}…")
+            self._tray_update_action.setVisible(True)
+        already_told = str(self._settings.value(UPDATES_NOTIFIED_KEY, "")) == info.version
+        if manual or self.tray is None:
+            answer = _show_themed_message(
+                self,
+                "Versão nova do GGUARD",
+                text.replace("Clique para abrir", "Abrir agora")
+                + "\n\nO GGUARD não baixa nada sozinho: a página oficial abre no navegador "
+                "e você instala por cima (configurações e quarentena são mantidas).",
+                QMessageBox.Icon.Information,
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes,
+            )
+            if answer == QMessageBox.StandardButton.Yes:
+                self.open_update_page()
+        elif not already_told:
+            self._update_message_at = time.monotonic()
+            self.tray.showMessage(
+                "Versão nova do GGUARD", text, QSystemTrayIcon.MessageIcon.Information, 15000
+            )
+        self._settings.setValue(UPDATES_NOTIFIED_KEY, info.version)
+
+    def _on_update_failed(self, message: str, manual: bool) -> None:
+        if manual:
+            _show_themed_message(
+                self,
+                "Atualizações",
+                f"Não consegui procurar atualizações agora: {message}.",
+                QMessageBox.Icon.Warning,
+            )
+        # Automático: tenta de novo na próxima hora, sem incomodar.
+
+    def open_update_page(self) -> None:
+        url = self.available_update.url if self.available_update else None
+        QDesktopServices.openUrl(QUrl(safe_release_url(url)))
+
     def open_signatures_dialog(self) -> None:
         if not self.isVisible():
             self.show_from_tray()
@@ -3971,6 +4115,7 @@ class GGuardWindow(QMainWindow):
             on_open_audit=self.open_audit_dialog,
             processes=guard_processes(self._settings),
             security_words=guard_security_words(self._settings),
+            notify_updates=updates_enabled(self._settings),
             on_open_signatures=self.open_signatures_dialog,
             schedule=schedule_config(self._settings),
             schedule_status=(
@@ -3995,6 +4140,7 @@ class GGuardWindow(QMainWindow):
         )
         set_security_words(dialog.security_words_checkbox.isChecked())
         save_schedule_config(self._settings, dialog.schedule_config())
+        self._settings.setValue(UPDATES_ENABLED_KEY, dialog.updates_checkbox.isChecked())
         save_guard_ignored_folders(self._settings, dialog.ignored_folders())
         self._settings.setValue(
             GUARD_CANARIES_KEY,
@@ -4145,9 +4291,17 @@ class GGuardWindow(QMainWindow):
         self._tray_close_panel_action.triggered.connect(self.quit_application)
         quarantine_action = QAction("Quarentena…", menu)
         quarantine_action.triggered.connect(self.open_quarantine_dialog)
+        self._tray_update_action = QAction("⬆ Baixar a versão nova…", menu)
+        self._tray_update_action.triggered.connect(self.open_update_page)
+        self._tray_update_action.setVisible(False)
+        check_updates_action = QAction("Procurar atualizações", menu)
+        check_updates_action.triggered.connect(lambda: self.check_for_updates(manual=True))
         menu.addAction(open_action)
         menu.addAction(self._tray_toggle_action)
         menu.addAction(quarantine_action)
+        menu.addSeparator()
+        menu.addAction(self._tray_update_action)
+        menu.addAction(check_updates_action)
         menu.addSeparator()
         if self._use_service:
             menu.addAction(self._tray_close_panel_action)
@@ -4167,6 +4321,10 @@ class GGuardWindow(QMainWindow):
             self.show_from_tray()
 
     def _on_tray_message_clicked(self) -> None:
+        if time.monotonic() - self._update_message_at < 30 and self.available_update:
+            self._update_message_at = float("-inf")
+            self.open_update_page()
+            return
         self.show_from_tray()
         if any(event.is_alert for event in self._guard_history):
             self._open_guard_dialog()
@@ -4229,6 +4387,10 @@ class GGuardWindow(QMainWindow):
             self._guard.detach()
         elif self.guard_running:
             self.stop_guard(remember=False)
+        if self._update_thread is not None:
+            # Consulta ao GitHub em andamento: espera terminar (no máximo o tempo
+            # limite da consulta) para não destruir a thread rodando.
+            self._update_thread.wait()
         if self.tray is not None:
             self.tray.hide()
         event.accept()

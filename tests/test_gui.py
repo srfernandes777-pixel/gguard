@@ -2121,5 +2121,143 @@ class AuditMenuTests(unittest.TestCase):
         self.assertEqual(audit.read_entries(path=self.audit_path)[0].action, "ignorar-pasta")
 
 
+
+@unittest.skipIf(QApplication is None, "PySide6 não está instalado")
+class ThreadShutdownTests(unittest.TestCase):
+    """Fechar o painel logo depois de uma consulta não pode derrubar o programa."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_threads_are_really_finished_when_released(self) -> None:
+        import time
+
+        import gguard.gui as gui_module
+        from gguard.clamav import ClamAVStatus
+
+        original = gui_module._retire_thread
+        finished_states: list[bool] = []
+
+        def spy(thread) -> None:
+            original(thread)
+            if thread is not None:
+                finished_states.append(thread.isFinished())
+
+        def slow_inspect(executable=None):
+            time.sleep(0.05)
+            return ClamAVStatus(
+                executable=None, engine_version=None, daily_version=None,
+                daily_build_time=None, database_directory=None, databases=(),
+            )
+
+        with tempfile.TemporaryDirectory() as temp:
+            window = GGuardWindow(
+                QSettings(str(Path(temp) / "s.ini"), QSettings.Format.IniFormat),
+                enable_tray=False,
+            )
+            target = Path(temp) / "arquivo.txt"
+            target.write_text("x", encoding="utf-8")
+            with patch.object(gui_module, "_retire_thread", spy), patch(
+                "gguard.gui.inspect_clamav", slow_inspect
+            ):
+                window.engine_selector.setCurrentIndex(1)  # consulta o ClamAV numa thread
+                deadline = time.monotonic() + 5
+                while window._clamav_status_thread is not None and time.monotonic() < deadline:
+                    self.app.processEvents()
+                    time.sleep(0.01)
+                window.engine_selector.setCurrentIndex(0)
+                window._set_path(str(target))
+                window._start_scan()  # análise SHA-256 em outra thread
+                deadline = time.monotonic() + 5
+                while window._thread is not None and time.monotonic() < deadline:
+                    self.app.processEvents()
+                    time.sleep(0.01)
+            window.close()
+            self.app.processEvents()
+        self.assertGreaterEqual(len(finished_states), 2)
+        self.assertTrue(all(finished_states))
+
+
+
+@unittest.skipIf(QApplication is None, "PySide6 não está instalado")
+class UpdateNoticeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.settings = QSettings(str(Path(temp.name) / "s.ini"), QSettings.Format.IniFormat)
+        self.window = GGuardWindow(self.settings, enable_tray=False)
+        self.addCleanup(self.window.close)
+
+    def wait_check(self) -> None:
+        import time
+
+        deadline = time.monotonic() + 5
+        while self.window._update_thread is not None and time.monotonic() < deadline:
+            self.app.processEvents()
+            time.sleep(0.01)
+        self.app.processEvents()
+
+    def test_manual_check_with_new_version_offers_the_download_page(self) -> None:
+        from PySide6.QtWidgets import QMessageBox
+
+        from gguard.updates import UpdateInfo
+
+        newer = UpdateInfo("9.0.0", "https://github.com/srfernandes777-pixel/gguard/releases/tag/v9.0.0")
+        with patch("gguard.gui.fetch_latest", return_value=newer), patch(
+            "gguard.gui._show_themed_message", return_value=QMessageBox.StandardButton.Yes
+        ) as message, patch("gguard.gui.QDesktopServices.openUrl") as open_url:
+            self.assertTrue(self.window.check_for_updates(manual=True))
+            self.wait_check()
+        self.assertIn("9.0.0", message.call_args[0][2])
+        self.assertIn("não baixa nada sozinho", message.call_args[0][2])
+        self.assertEqual(open_url.call_args[0][0].toString(), newer.url)
+        self.assertEqual(self.window.available_update, newer)
+        self.assertEqual(self.settings.value("updates/notified"), "9.0.0")
+        self.assertIsNotNone(self.settings.value("updates/last_check"))
+
+    def test_manual_check_up_to_date_and_failure_are_explained(self) -> None:
+        from gguard import __version__
+        from gguard.updates import UpdateError, UpdateInfo
+
+        with patch("gguard.gui.fetch_latest", return_value=UpdateInfo(__version__, "x")), patch(
+            "gguard.gui._show_themed_message"
+        ) as message:
+            self.window.check_for_updates(manual=True)
+            self.wait_check()
+        self.assertIn("versão mais recente", message.call_args[0][2])
+        self.assertIsNone(self.window.available_update)
+        offline = UpdateError("sem conexão com o GitHub")
+        with patch("gguard.gui.fetch_latest", side_effect=offline), patch(
+            "gguard.gui._show_themed_message"
+        ) as message:
+            self.window.check_for_updates(manual=True)
+            self.wait_check()
+        self.assertIn("sem conexão com o GitHub", message.call_args[0][2])
+
+    def test_automatic_check_respects_option_and_daily_limit(self) -> None:
+        import time
+
+        with patch("gguard.gui.fetch_latest") as fetch:
+            self.settings.setValue("updates/enabled", False)
+            self.assertFalse(self.window.check_for_updates())
+            self.settings.setValue("updates/enabled", True)
+            self.settings.setValue("updates/last_check", time.time())
+            self.assertFalse(self.window.check_for_updates())  # já consultou hoje
+        fetch.assert_not_called()
+
+    def test_option_in_settings_dialog(self) -> None:
+        from gguard.gui import GuardDialog
+
+        dialog = GuardDialog(None, [], [], notify_updates=False)
+        self.addCleanup(dialog.close)
+        self.assertFalse(dialog.updates_checkbox.isChecked())
+        self.assertIn("1 vez por dia", dialog.updates_checkbox.text())
+
+
 if __name__ == "__main__":
     unittest.main()
