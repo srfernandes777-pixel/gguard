@@ -265,8 +265,13 @@ class RealProcessTests(unittest.TestCase):
                         "ZQB4AGkAdAA=",
                     ]
                 )
-                self.addCleanup(child.kill)
-                self.assertTrue(wait_until(lambda: any(e.source == "processo" for e in events), 15))
+                try:
+                    self.assertTrue(
+                        wait_until(lambda: any(e.source == "processo" for e in events), 15)
+                    )
+                finally:
+                    child.kill()
+                    child.wait(10)  # fecha o processo de teste (sem aviso de subprocesso vivo)
             alert = next(e for e in events if e.source == "processo")
             self.assertIn("powershell-escondido", [f.rule for f in alert.result.findings])
             self.assertEqual(alert.processes[0].pid, child.pid)

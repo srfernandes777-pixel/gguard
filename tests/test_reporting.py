@@ -334,9 +334,6 @@ class ReportSerializationTests(unittest.TestCase):
             load_report_json(report_path)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class SuspiciousReportTests(unittest.TestCase):
     def test_suspicious_result_round_trips(self) -> None:
@@ -365,3 +362,7 @@ class SuspiciousReportTests(unittest.TestCase):
         self.assertEqual(loaded.results[0].status, ScanStatus.SUSPICIOUS)
         self.assertEqual(loaded.results[0].findings, (finding,))
         self.assertEqual(loaded.results[0].origin, "https://exemplo.test/a")
+
+
+if __name__ == "__main__":
+    unittest.main()

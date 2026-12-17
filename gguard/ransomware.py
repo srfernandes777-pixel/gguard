@@ -51,8 +51,21 @@ LOW_ENTROPY_TYPES = frozenset(
     {
         ".txt", ".csv", ".tsv", ".html", ".htm", ".xml", ".json", ".md", ".log",
         ".ini", ".cfg", ".svg", ".sql", ".rtf", ".py", ".js", ".ts", ".css",
-        ".java", ".c", ".cpp", ".h", ".cs", ".php", ".yml", ".yaml", ".bmp",
-        ".wav", ".tex", ".srt",
+        ".java", ".c", ".cpp", ".h", ".cs", ".php", ".yml", ".yaml",
+        ".tex", ".srt",
+    }
+)
+# .wav e .bmp saíram: som sintetizado (ex.: formas de onda do FL Studio) e fotos
+# já têm conteúdo "aleatório" por natureza e davam alarme falso ao sincronizar.
+
+# Abaixo disso, um processo não está criptografando nada (ransomware grava MB/s).
+MIN_SUSPECT_BYTES_PER_SECOND = 512 * 1024
+# Pastas de nuvem: muita mudança de uma vez costuma ser sincronização.
+CLOUD_FOLDER_MARKERS = ("onedrive", "google drive", "googledrive", "dropbox", "icloud drive")
+SYNC_CLIENTS = frozenset(
+    {
+        "onedrive.exe", "filecoauth.exe", "googledrivefs.exe", "googledrivesync.exe",
+        "dropbox.exe", "icloud.exe", "iclouddrive.exe", "onedrive", "dropbox",
     }
 )
 # Extensões que um programa legítimo costuma acrescentar (backup, download…).
@@ -137,8 +150,13 @@ def top_writing_processes(
     sample_seconds: float = 1.0,
     limit: int = 3,
     exclude: Iterable[int] = (),
+    minimum: float = MIN_SUSPECT_BYTES_PER_SECOND,
 ) -> list[SuspectProcess]:
-    """Processos que mais gravaram no disco durante ``sample_seconds``."""
+    """Processos que mais gravaram no disco durante ``sample_seconds``.
+
+    Quem grava menos que ``minimum`` bytes/s (cache do navegador, indexação do
+    Windows…) não entra: não é ele que está criptografando arquivos.
+    """
     try:
         import psutil
     except ImportError:
@@ -166,9 +184,9 @@ def top_writing_processes(
         before = first.get(pid)
         if before is None:
             continue
-        delta = written - before[0]
-        if delta > 0:
-            ranked.append(SuspectProcess(pid, name, exe, delta / sample_seconds))
+        rate = (written - before[0]) / sample_seconds
+        if rate > 0 and rate >= minimum:
+            ranked.append(SuspectProcess(pid, name, exe, rate))
     ranked.sort(key=lambda item: item.written_per_second, reverse=True)
     return ranked[:limit]
 
@@ -180,9 +198,17 @@ class RansomwareAlert:
     reasons: tuple[str, ...]
     samples: tuple[Path, ...]
     suspects: tuple[SuspectProcess, ...] = ()
+    likely_sync: bool = False  # pasta de nuvem, sem ninguém gravando pesado
 
     def detail(self) -> str:
-        lines = ["Sinais de criptografia em massa (ransomware):"]
+        if self.likely_sync:
+            lines = [
+                "Muitos arquivos mudaram de uma vez numa pasta sincronizada com a nuvem. "
+                "Isso costuma ser o OneDrive (ou Google Drive/Dropbox) sincronizando, "
+                "e nenhum programa estava gravando pesado no disco:"
+            ]
+        else:
+            lines = ["Sinais de criptografia em massa (ransomware):"]
         lines += [f"• {reason}" for reason in self.reasons]
         if self.samples:
             lines.append("Arquivos afetados (exemplos):")
@@ -190,10 +216,21 @@ class RansomwareAlert:
         if self.suspects:
             lines.append("Processos que mais gravavam no disco nesse momento:")
             lines += [f"  – {suspect.describe()}" for suspect in self.suspects]
-        lines.append(
-            "Se não for você fazendo isso agora, desconecte o PC da rede e da "
-            "internet, encerre o processo suspeito e não pague resgate."
-        )
+        else:
+            lines.append(
+                "Nenhum programa estava gravando muito no disco na hora da medição: "
+                "a atividade já tinha parado."
+            )
+        if self.likely_sync:
+            lines.append(
+                "Para conferir: abra um dos arquivos acima. Se abrir normalmente e não "
+                "apareceu nenhum arquivo de “resgate” (LEIA-ME, RECOVER…), foi sincronização."
+            )
+        else:
+            lines.append(
+                "Se não for você fazendo isso agora, desconecte o PC da rede e da "
+                "internet, encerre o processo suspeito e não pague resgate."
+            )
         return "\n".join(lines)
 
 
@@ -350,7 +387,9 @@ class RansomwareDetector:
             except Exception:  # medir processos nunca pode impedir o alerta
                 _LOG.exception("falha ao medir processos")
                 suspects = ()
-            self._on_alert(RansomwareAlert(root, reasons, samples, suspects))
+            # Isca mexida e bilhete de resgate (force) nunca são rebaixados.
+            sync = not force and looks_like_sync(root, samples, suspects)
+            self._on_alert(RansomwareAlert(root, reasons, samples, suspects, likely_sync=sync))
 
         threading.Thread(target=deliver, name="gguard-ransomware", daemon=True).start()
 
@@ -380,6 +419,24 @@ def _unhide(path: Path) -> None:
 
     with contextlib.suppress(AttributeError, OSError):
         ctypes.windll.kernel32.SetFileAttributesW(str(path), 0x80)  # NORMAL
+
+
+def in_cloud_folder(path: Path) -> bool:
+    """Caminho dentro de uma pasta sincronizada (OneDrive, Google Drive, Dropbox…)."""
+    return any(
+        any(part.lower().startswith(marker) for marker in CLOUD_FOLDER_MARKERS)
+        for part in path.parts
+    )
+
+
+def looks_like_sync(
+    root: Path, samples: Iterable[Path], suspects: Iterable[SuspectProcess]
+) -> bool:
+    """Mudança em massa numa pasta de nuvem sem nenhum outro programa gravando pesado."""
+    paths = [root, *samples]
+    if not all(in_cloud_folder(path) for path in paths):
+        return False
+    return all(suspect.name.lower() in SYNC_CLIENTS for suspect in suspects)
 
 
 def canary_intact(path: Path) -> bool:

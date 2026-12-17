@@ -1,20 +1,24 @@
 import json
 import math
 import os
+import subprocess
 import sys
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from threading import Event
 
 from PySide6.QtCore import (
     QObject,
+    QPoint,
     QPointF,
     QSettings,
     QSize,
     Qt,
     QThread,
     QTimer,
+    QUrl,
     Signal,
     Slot,
 )
@@ -22,6 +26,7 @@ from PySide6.QtGui import (
     QAction,
     QCloseEvent,
     QColor,
+    QDesktopServices,
     QFontMetrics,
     QIcon,
     QLinearGradient,
@@ -103,7 +108,7 @@ from .quarantine import (
 )
 from .ransomware import CanaryManager, terminate_process
 from .reporting import ReportFormatError, load_report_json, save_report_json
-from .scanner import scan_path
+from .scanner import _hash_file, scan_path
 from .schedule import SCOPES, WEEKDAY_NAMES, ScheduleConfig
 from .service import InstanceLock, ServiceClient, ServicePaths
 from .settings import (
@@ -1425,6 +1430,8 @@ def _isolatable(event: GuardEvent) -> bool:
     if event.is_ransomware:
         return False
     rules = {finding.rule for finding in event.result.findings}
+    if "ransomware-sincronizacao" in rules:
+        return False  # o alvo é uma pasta inteira (OneDrive), não um arquivo
     return not (event.source == "processo" and rules & _WINDOWS_TOOL_RULES)
 
 
@@ -1580,14 +1587,68 @@ class ThreatDialog(QDialog):
 RansomwareDialog = ThreatDialog
 
 
-class AuditDialog(QDialog):
-    """Mostra a auditoria: alertas e ações, com motivo, origem e resultado."""
+# Regras cujo alvo é uma pasta inteira ou um programa do Windows: não isolar/confiar.
+_AUDIT_NOT_A_FILE_RULES = frozenset({"ransomware", "ransomware-sincronizacao"})
 
-    def __init__(self, parent: QWidget, path: Path | None = None) -> None:
+
+@dataclass(frozen=True)
+class AuditFileAlert:
+    """O que dá para fazer com um alerta da auditoria."""
+
+    path: Path
+    sha256: str | None
+    reason: str
+    can_isolate: bool
+    can_trust: bool
+
+
+def audit_file_alert(entry: audit.AuditEntry) -> AuditFileAlert | None:
+    """Alerta sobre um arquivo (não pasta, não ferramenta do Windows), ou ``None``."""
+    if entry.action != "alerta" or not entry.target:
+        return None
+    motive = entry.raw.get("motivo") or {}
+    rules = set(motive.get("regras") or []) if isinstance(motive, dict) else set()
+    kind = motive.get("tipo") if isinstance(motive, dict) else None
+    if rules & _AUDIT_NOT_A_FILE_RULES or kind == "ransomware":
+        return None
+    details = entry.raw.get("detalhes") or {}
+    digest = details.get("sha256") if isinstance(details, dict) else None
+    digest = digest if isinstance(digest, str) and len(digest) == 64 else None
+    windows_tool = entry.source == "processo" and bool(rules & _WINDOWS_TOOL_RULES)
+    description = motive.get("descricao") if isinstance(motive, dict) else None
+    reason = f"Suspeito: {description}" if description else (entry.reason or "Alerta da auditoria")
+    return AuditFileAlert(
+        path=Path(entry.target),
+        sha256=digest,
+        reason=reason,
+        can_isolate=not windows_tool,
+        can_trust=digest is not None and not windows_tool,
+    )
+
+
+class AuditDialog(QDialog):
+    """Mostra a auditoria: alertas e ações, com motivo, origem e resultado.
+
+    Botão direito num alerta de arquivo: isolar, confiar, ignorar a pasta, abrir o
+    local, copiar o caminho ou ver os detalhes.
+    """
+
+    def __init__(
+        self,
+        parent: QWidget | None,
+        path: Path | None = None,
+        *,
+        on_isolate: Callable[[Path, str], object] | None = None,
+        on_trust: Callable[[Path, str], bool] | None = None,
+        on_ignore_folder: Callable[[Path], bool] | None = None,
+    ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Auditoria — GGUARD")
         self.setMinimumSize(640, 460)
-        self.setStyleSheet(GuardDialog.STYLE)
+        self.setStyleSheet(GuardDialog.STYLE + TRAY_MENU_STYLE)
+        self._on_isolate = on_isolate
+        self._on_trust = on_trust
+        self._on_ignore_folder = on_ignore_folder
         layout = QVBoxLayout(self)
         title = QLabel("O QUE ACONTECEU, POR QUÊ E O QUE FOI FEITO")
         title.setObjectName("eyebrow")
@@ -1595,21 +1656,24 @@ class AuditDialog(QDialog):
         self.entry_list = QListWidget()
         self.entry_list.setAccessibleName("Registro de auditoria")
         self.entry_list.setWordWrap(True)
-        entries = audit.read_entries(path=path)
-        for entry in entries:
+        self.entry_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.entry_list.customContextMenuRequested.connect(self._show_menu)
+        self.entries = audit.read_entries(path=path)
+        for entry in self.entries:
             item = QListWidgetItem(entry.line())
             item.setToolTip(json.dumps(entry.raw, ensure_ascii=False, indent=2))
+            item.setData(Qt.ItemDataRole.UserRole, entry)
             if entry.action == "alerta":
                 item.setForeground(QColor("#ffd166"))
             elif entry.outcome != "ok":
                 item.setForeground(QColor("#ff8293"))
             self.entry_list.addItem(item)
-        if not entries:
+        if not self.entries:
             self.entry_list.addItem("Nada registrado ainda.")
         layout.addWidget(self.entry_list, 1)
         hint = QLabel(
-            f"Arquivo: {path or audit.audit_path()} (passe o mouse num item para ver "
-            "todos os detalhes)"
+            f"Arquivo: {path or audit.audit_path()}\nPasse o mouse num item para ver todos os "
+            "detalhes; clique com o botão direito num alerta para decidir o que fazer."
         )
         hint.setObjectName("muted")
         hint.setWordWrap(True)
@@ -1621,6 +1685,81 @@ class AuditDialog(QDialog):
         row.addStretch()
         row.addWidget(close_button)
         layout.addLayout(row)
+
+    # ------------------------------------------------------------ menu
+    def build_menu(self, item: QListWidgetItem) -> QMenu | None:
+        entry = item.data(Qt.ItemDataRole.UserRole)
+        if not isinstance(entry, audit.AuditEntry):
+            return None
+        menu = QMenu(self)
+        menu.setStyleSheet(TRAY_MENU_STYLE)
+        alert = audit_file_alert(entry)
+        if alert is not None:
+            exists = alert.path.is_file()
+            isolate = menu.addAction("🔒  Isolar na quarentena…")
+            isolate.setEnabled(alert.can_isolate and exists and self._on_isolate is not None)
+            isolate.triggered.connect(lambda: self._isolate(item, alert))
+            trust = menu.addAction("✓  Confiar neste arquivo…")
+            trust.setEnabled(alert.can_trust and exists and self._on_trust is not None)
+            trust.triggered.connect(lambda: self._trust(item, alert))
+            ignore = menu.addAction("🚫  Ignorar esta pasta…")
+            ignore.setEnabled(self._on_ignore_folder is not None)
+            ignore.triggered.connect(lambda: self._ignore(item, alert.path.parent))
+            if not exists:
+                gone = menu.addAction("(o arquivo não está mais nesse lugar)")
+                gone.setEnabled(False)
+            menu.addSeparator()
+        if entry.target:
+            target = Path(entry.target)
+            open_place = menu.addAction("📂  Abrir local do arquivo")
+            open_place.setEnabled(target.exists() or target.parent.exists())
+            open_place.triggered.connect(lambda: reveal_in_explorer(target))
+            copy = menu.addAction("Copiar caminho")
+            copy.triggered.connect(lambda: QApplication.clipboard().setText(str(target)))
+        details = menu.addAction("Ver detalhes")
+        details.triggered.connect(lambda: self._show_details(entry))
+        return menu
+
+    def _show_menu(self, position: QPoint) -> None:
+        item = self.entry_list.itemAt(position)
+        if item is None:
+            return
+        menu = self.build_menu(item)
+        if menu is not None:
+            menu.exec(self.entry_list.viewport().mapToGlobal(position))
+
+    def _mark(self, item: QListWidgetItem, label: str) -> None:
+        item.setText(f"{label}  {item.text()}")
+        item.setForeground(QColor("#a9cdbd"))
+
+    def _isolate(self, item: QListWidgetItem, alert: AuditFileAlert) -> None:
+        if self._on_isolate is not None and self._on_isolate(alert.path, alert.reason):
+            self._mark(item, "🔒 ISOLADO")
+
+    def _trust(self, item: QListWidgetItem, alert: AuditFileAlert) -> None:
+        if self._on_trust is not None and alert.sha256 and self._on_trust(alert.path, alert.sha256):
+            self._mark(item, "✓ CONFIÁVEL")
+
+    def _ignore(self, item: QListWidgetItem, folder: Path) -> None:
+        if self._on_ignore_folder is not None and self._on_ignore_folder(folder):
+            self._mark(item, "🚫 PASTA IGNORADA")
+
+    def _show_details(self, entry: audit.AuditEntry) -> None:
+        _show_themed_message(
+            self,
+            "Detalhes do registro",
+            json.dumps(entry.raw, ensure_ascii=False, indent=2),
+            QMessageBox.Icon.Information,
+        )
+
+
+def reveal_in_explorer(path: Path) -> None:
+    """Abre o Explorer com o arquivo selecionado (ou a pasta, se o arquivo sumiu)."""
+    if sys.platform == "win32" and path.exists():
+        subprocess.Popen(["explorer", "/select,", str(path)])  # noqa: S603,S607  # nosec
+        return
+    folder = path if path.is_dir() else path.parent
+    QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
 
 class FeedWorker(QThread):
@@ -2222,7 +2361,7 @@ class GGuardWindow(QMainWindow):
         self.engine_status_label = QLabel()
         self.engine_status_label.setObjectName("muted")
         self.engine_status_label.setMinimumWidth(0)
-        self.engine_status_label.setFixedHeight(44)
+        self.engine_status_label.setFixedHeight(48)  # folga para fontes um pouco maiores
         self.engine_status_label.setWordWrap(True)
         self.engine_status_label.setAlignment(
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
@@ -3612,7 +3751,71 @@ class GGuardWindow(QMainWindow):
     def open_audit_dialog(self) -> None:
         if not self.isVisible():
             self.show_from_tray()
-        AuditDialog(self).exec()
+        AuditDialog(
+            self,
+            on_isolate=self.isolate_file,
+            on_trust=self.trust_file_from_audit,
+            on_ignore_folder=self.ignore_folder,
+        ).exec()
+
+    def trust_file_from_audit(self, path: Path, logged_sha256: str) -> bool:
+        """Confia pelo SHA-256 do alerta, mas só se o arquivo ainda for o mesmo."""
+        try:
+            current = _hash_file(path)
+        except OSError as error:
+            _show_themed_message(
+                self,
+                "Confiar no arquivo",
+                f"Não consegui ler “{path.name}”: {error.strerror or error}",
+                QMessageBox.Icon.Warning,
+            )
+            return False
+        if current != logged_sha256:
+            _show_themed_message(
+                self,
+                "Confiar no arquivo",
+                f"“{path.name}” mudou depois do alerta, então não é mais o mesmo arquivo "
+                "que foi analisado.\n\nAnalise de novo (arraste para o painel ou use "
+                "Verificar) antes de decidir.",
+                QMessageBox.Icon.Warning,
+            )
+            return False
+        return self.trust_files([(path, current)])
+
+    def ignore_folder(self, folder: Path) -> bool:
+        """Põe ``folder`` nas pastas ignoradas (com confirmação) e recarrega a guarda."""
+        current = guard_ignored_folders(self._settings)
+        if any(os.path.normcase(str(item)) == os.path.normcase(str(folder)) for item in current):
+            self.status_label.setText(f"“{folder.name or folder}” já está nas pastas ignoradas.")
+            return True
+        answer = _show_themed_message(
+            self,
+            "Ignorar pasta",
+            f"Parar de analisar a pasta abaixo (e as subpastas)?\n\n{folder}\n\n"
+            "Use só para pastas que você conhece, como seus scripts, projetos ou "
+            "presets. A proteção contra ransomware continua valendo nela, e dá para "
+            "desfazer em Configurar → Pastas ignoradas….",
+            QMessageBox.Icon.Question,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return False
+        save_guard_ignored_folders(self._settings, [*current, folder])
+        audit.record(
+            "ignorar-pasta",
+            target=str(folder),
+            source="painel",
+            reason="Pasta adicionada às pastas ignoradas pela Auditoria",
+        )
+        if self.guard_running and isinstance(self._guard, ServiceClient):
+            self._settings.sync()
+            self.start_guard_reload()
+        elif self.guard_running:
+            self.stop_guard(remember=False)
+            self.start_guard()
+        self.status_label.setText(f"🚫 A pasta “{folder.name or folder}” agora é ignorada.")
+        return True
 
     def _alert_detection(self, event: GuardEvent) -> None:
         result = event.result

@@ -31,6 +31,7 @@ ACTION_LABELS = {
     "restaurar": "Restaurou",
     "excluir": "Excluiu da quarentena",
     "confiar": "Marcou como confiável",
+    "ignorar-pasta": "Passou a ignorar a pasta",
     "desconfiar": "Removeu dos confiáveis",
     "encerrar-processo": "Encerrou processo",
     "guarda-ligada": "Guarda ligada",

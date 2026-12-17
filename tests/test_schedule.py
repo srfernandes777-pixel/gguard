@@ -274,9 +274,6 @@ class ServiceScheduleTests(unittest.TestCase):
                 service._stop_guard()
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 @patch.dict(os.environ, {"APPDATA": "", "PROGRAMDATA": ""})
 class IgnoredFoldersTests(unittest.TestCase):
@@ -312,3 +309,7 @@ class IgnoredFoldersTests(unittest.TestCase):
             self.assertEqual([e.result.path.name for e in events], ["KMSpico.exe"])
             self.assertEqual(event.analyzed_count, 1)
             self.assertEqual([p.name for p in candidates], ["KMSpico.exe"])
+
+
+if __name__ == "__main__":
+    unittest.main()

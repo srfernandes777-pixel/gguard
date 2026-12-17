@@ -214,9 +214,6 @@ class RealProcessTests(unittest.TestCase):
             self.assertEqual(len(processes), 2)  # o original e o reiniciado
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class ProcessSerializationTests(unittest.TestCase):
     def test_ransomware_event_keeps_processes_across_processes(self) -> None:
@@ -258,3 +255,7 @@ class PanelLaunchRightAfterBootTests(unittest.TestCase):
                 service._maybe_launch_panel()
                 service._maybe_launch_panel()  # segundo alerta logo depois: espera
             self.assertEqual(launches, [1])
+
+
+if __name__ == "__main__":
+    unittest.main()

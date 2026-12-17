@@ -1,0 +1,13 @@
+# Versões exatas usadas para testar e montar o GGUARD (CI, Release e build.bat).
+# O instalador sai com estas bibliotecas; os testes do GitHub rodam com as mesmas.
+# Para atualizar: troque aqui E no extra "packaging" do pyproject.toml, rode os
+# testes e só então publique.
+PySide6-Essentials==6.12.1
+shiboken6==6.12.1
+watchdog==6.0.0
+psutil==7.2.2
+pyinstaller==6.22.3
+ruff==0.17.7
+mypy==2.5.0
+pip-audit==2.10.1
+bandit==1.9.4

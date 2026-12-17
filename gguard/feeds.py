@@ -23,6 +23,7 @@ GGUARD continua sem apagar nem isolar nada sozinho.
 
 from __future__ import annotations
 
+import atexit
 import contextlib
 import csv
 import io
@@ -529,6 +530,9 @@ def forget_shared_databases() -> None:
         for database in _SHARED_DB.values():
             database.close()
         _SHARED_DB.clear()
+
+
+atexit.register(forget_shared_databases)  # fecha o SQLite ao sair do programa
 
 
 def load_all_signatures(path: Path, *, online: bool = True) -> SignatureBook:

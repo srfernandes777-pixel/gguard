@@ -1,5 +1,41 @@
 # Histórico de versões
 
+## [1.1.0] — 2026-12-17
+
+### Novo
+- **Botão direito na Auditoria**: num alerta de arquivo dá para **isolar na
+  quarentena**, **confiar**, **ignorar a pasta**, **abrir o local** no Explorer,
+  copiar o caminho ou ver os detalhes. "Confiar" confere o arquivo de novo: se ele
+  mudou depois do alerta, pede para analisar outra vez antes. Alertas de pasta
+  inteira (ransomware) e de ferramentas do Windows (PowerShell…) não oferecem
+  isolar nem confiar.
+
+### Menos alarme falso de ransomware
+- `.wav` e `.bmp` saíram da regra do "conteúdo embaralhado": formas de onda do
+  FL Studio e fotos já são aleatórias por natureza e disparavam alerta quando o
+  OneDrive sincronizava.
+- Os "processos suspeitos" do alerta só mostram quem grava de verdade (512 KB/s
+  ou mais). Indexação do Windows e cache do navegador, que gravam alguns KB/s,
+  não aparecem mais.
+- Dentro do OneDrive, Google Drive ou Dropbox, mudança em massa sem nenhum outro
+  programa gravando pesado vira **atenção** (laranja, "provável sincronização")
+  em vez do alerta vermelho. Bilhete de resgate e arquivo-isca continuam sempre
+  vermelhos.
+
+### Qualidade (sugestões do teste externo)
+- Versões das bibliotecas fixadas em `constraints.txt` e usadas nos testes do
+  GitHub, no Release e no `build.bat`: o que é testado é exatamente o que vai no
+  instalador (antes os testes usavam um watchdog mais novo que o do instalador).
+  O `pyproject.toml` ganhou limite de versão maior (PySide6 < 7, watchdog < 8,
+  psutil < 8).
+- A linha de status do ClamAV ganhou 4 px de folga, porque em fontes um pouco
+  maiores a última linha podia ser cortada.
+- Testes sensíveis ao ambiente ficaram mais robustos: o da altura do texto tem
+  tolerância, e o do "processo que mais grava" mede duas vezes e é pulado (com
+  explicação) onde o sistema não informa a gravação por processo.
+- Os testes não deixam mais processos nem banco de dados abertos, e o banco das
+  assinaturas online fecha sozinho quando o programa termina.
+
 ## [1.0.2] — 2026-12-16
 
 - Release com nomes fixos (`GGUARD-Instalador.exe` e `GGUARD-Portatil.zip`): o link

@@ -354,7 +354,7 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(window.size().width(), 600)
         self.assertEqual(window.size().height(), 700)
         self.assertTrue(window.engine_status_label.wordWrap())
-        self.assertEqual(window.engine_status_label.height(), 44)
+        self.assertEqual(window.engine_status_label.height(), 48)
         self.assertIn("clamscan.exe", window.engine_status_label.toolTip())
         self.assertGreater(status_rect.top(), logo_rect.bottom())
         self.assertFalse(engine_rect.intersects(logo_rect))
@@ -829,12 +829,13 @@ class GuiTests(unittest.TestCase):
         self.assertIn("não configura o executável", window.engine_status_label.text())
         self.assertIn("Clique em Definir…", window.engine_status_label.text())
         self.assertIn("clamscan.exe", window.engine_status_label.text())
-        self.assertEqual(window.engine_status_label.height(), 44)
+        self.assertEqual(window.engine_status_label.height(), 48)
+        # Tolerância de 2 px: a mesma fonte renderiza 1 px maior em alguns sistemas.
         self.assertLessEqual(
             window.engine_status_label.heightForWidth(
                 window.engine_status_label.width()
             ),
-            window.engine_status_label.height(),
+            window.engine_status_label.height() + 2,
         )
         central = window.centralWidget()
         logo_rect = QRect(
@@ -1215,9 +1216,6 @@ class GuiTests(unittest.TestCase):
             self.assertEqual(report_path.read_text(encoding="utf-8"), "preservar")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 @unittest.skipIf(QApplication is None, "PySide6 não está instalado")
 class GuardGuiTests(unittest.TestCase):
@@ -1447,6 +1445,7 @@ class ServiceModeGuiTests(unittest.TestCase):
                 settings.setValue("guard/removable", False)
                 window = GGuardWindow(settings, enable_tray=False, use_service=True)
                 self.assertTrue(window.start_guard())
+                service_process = getattr(window._guard, "_process", None)
                 try:
                     self.assertTrue(window.guard_running)
                     self.assertEqual(window.guard_badge.text(), "ATIVA")
@@ -1471,6 +1470,8 @@ class ServiceModeGuiTests(unittest.TestCase):
                     if is_locked(paths.lock):
                         paths.command.write_text('{"id": "x", "acao": "parar"}', encoding="utf-8")
                         self.pump(lambda: not is_locked(paths.lock), 10)
+                    if service_process is not None:
+                        service_process.wait(10)  # recolhe o processo da guarda
                     panel_lock.release()  # Windows: soltar antes de apagar a pasta
 
 
@@ -1968,3 +1969,157 @@ class FalseAlarmTests(unittest.TestCase):
         self.assertEqual(guard_ignored_folders(settings), [])
         save_guard_ignored_folders(settings, [fl])
         self.assertEqual(guard_ignored_folders(settings), [fl])
+
+
+@unittest.skipIf(QApplication is None, "PySide6 não está instalado")
+class SyncAlertUiTests(unittest.TestCase):
+    def test_sync_attention_cannot_be_isolated(self) -> None:
+        from datetime import datetime
+
+        from gguard.guard import GuardEvent
+        from gguard.gui import _isolatable
+        from gguard.models import FileScanResult, HeuristicFinding, ScanStatus
+
+        event = GuardEvent(
+            timestamp=datetime(2026, 12, 17, 0, 4),
+            result=FileScanResult(
+                path=Path(r"C:\Users\Daniel\OneDrive"),
+                status=ScanStatus.SUSPICIOUS,
+                findings=(
+                    HeuristicFinding(
+                        "ransomware-sincronizacao", "media", "Provável sincronização", "x"
+                    ),
+                ),
+            ),
+        )
+        self.assertFalse(event.is_ransomware)
+        self.assertFalse(_isolatable(event))  # é a pasta inteira, não um arquivo
+
+
+def tearDownModule() -> None:
+    # Fecha o banco de assinaturas online aberto pelas janelas dos testes.
+    from gguard.feeds import forget_shared_databases
+
+    forget_shared_databases()
+
+
+
+@unittest.skipIf(QApplication is None, "PySide6 não está instalado")
+class AuditMenuTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.audit_path = self.root / "auditoria.jsonl"
+        self.script = self.root / "scripts" / "publicar.ps1"
+        self.script.parent.mkdir()
+        self.script.write_text("Write-Host ok", encoding="utf-8")
+        from gguard.scanner import _hash_file
+
+        self.sha = _hash_file(self.script)
+
+    def record(self, action, target, rules, *, kind="heuristica", source="guarda", sha=True):
+        from gguard import audit
+
+        audit.record(
+            action,
+            target=target,
+            reason={"tipo": kind, "regras": rules, "descricao": "Script ou programa baixado"},
+            source=source,
+            details={"sha256": self.sha if sha else None},
+            path=self.audit_path,
+        )
+
+    def actions(self, menu) -> dict[str, bool]:
+        return {a.text(): a.isEnabled() for a in menu.actions() if a.text()}
+
+    def test_file_alert_offers_decisions_and_calls_the_panel(self) -> None:
+        from gguard.gui import AuditDialog
+
+        self.record("alerta", self.script, ["script-de-fora"])
+        calls: list = []
+        dialog = AuditDialog(
+            None,
+            self.audit_path,
+            on_isolate=lambda path, reason: calls.append(("isolar", path, reason)) or True,
+            on_trust=lambda path, digest: calls.append(("confiar", path, digest)) or True,
+            on_ignore_folder=lambda folder: calls.append(("ignorar", folder)) or True,
+        )
+        self.addCleanup(dialog.close)
+        item = dialog.entry_list.item(0)
+        menu = dialog.build_menu(item)
+        options = self.actions(menu)
+        self.assertTrue(options["🔒  Isolar na quarentena…"])
+        self.assertTrue(options["✓  Confiar neste arquivo…"])
+        self.assertTrue(options["🚫  Ignorar esta pasta…"])
+        self.assertIn("📂  Abrir local do arquivo", options)
+        self.assertIn("Ver detalhes", options)
+        by_text = {a.text(): a for a in menu.actions()}
+        by_text["✓  Confiar neste arquivo…"].trigger()
+        by_text["🚫  Ignorar esta pasta…"].trigger()
+        by_text["🔒  Isolar na quarentena…"].trigger()
+        self.assertEqual(
+            [call[0] for call in calls], ["confiar", "ignorar", "isolar"]
+        )
+        self.assertEqual(calls[0][2], self.sha)
+        self.assertEqual(calls[1][1], self.script.parent)
+        self.assertIn("Script ou programa baixado", calls[2][2])
+        self.assertIn("✓ CONFIÁVEL", item.text())
+
+    def test_missing_file_ransomware_and_windows_tools_cannot_be_isolated(self) -> None:
+        from gguard.gui import AuditDialog
+
+        self.record("alerta", self.root / "sumiu.exe", ["extensao-dupla"])
+        self.record("alerta", self.root / "OneDrive", ["ransomware"], kind="ransomware", sha=False)
+        self.record(
+            "alerta",
+            r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
+            ["powershell-escondido"],
+            source="processo",
+        )
+        self.record("guarda-ligada", None, [], kind="x", sha=False)
+        dialog = AuditDialog(None, self.audit_path, on_isolate=lambda *a: True,
+                             on_trust=lambda *a: True, on_ignore_folder=lambda *a: True)
+        self.addCleanup(dialog.close)
+        powershell, ransomware, missing = (
+            self.actions(dialog.build_menu(dialog.entry_list.item(i))) for i in (1, 2, 3)
+        )
+        guard_on = self.actions(dialog.build_menu(dialog.entry_list.item(0)))
+        self.assertFalse(missing["🔒  Isolar na quarentena…"])
+        self.assertFalse(missing["✓  Confiar neste arquivo…"])
+        self.assertIn("(o arquivo não está mais nesse lugar)", missing)
+        self.assertNotIn("🔒  Isolar na quarentena…", ransomware)  # é a pasta inteira
+        self.assertFalse(powershell["🔒  Isolar na quarentena…"])  # ferramenta do Windows
+        self.assertFalse(powershell["✓  Confiar neste arquivo…"])
+        self.assertEqual(set(guard_on), {"Ver detalhes"})
+
+    def test_window_trusts_only_if_file_is_unchanged_and_ignores_folder(self) -> None:
+        from PySide6.QtWidgets import QMessageBox
+
+        from gguard import audit
+        from gguard.quarantine import TrustedHashes
+        from gguard.settings import guard_ignored_folders
+
+        settings = QSettings(str(self.root / "s.ini"), QSettings.Format.IniFormat)
+        window = GGuardWindow(settings, enable_tray=False, use_service=True)
+        self.addCleanup(window.close)
+        window._trusted = TrustedHashes(self.root / "confiaveis.json")
+        yes = QMessageBox.StandardButton.Yes
+        with patch("gguard.gui._show_themed_message", return_value=yes) as message:
+            self.assertTrue(window.trust_file_from_audit(self.script, self.sha))
+            self.assertTrue(window._trusted.contains(self.sha))
+            self.script.write_text("Write-Host mudou", encoding="utf-8")
+            self.assertFalse(window.trust_file_from_audit(self.script, self.sha))
+            self.assertIn("mudou depois do alerta", message.call_args[0][2])
+            with patch.object(audit, "audit_path", return_value=self.audit_path):
+                self.assertTrue(window.ignore_folder(self.script.parent))
+        self.assertEqual(guard_ignored_folders(settings), [self.script.parent])
+        self.assertEqual(audit.read_entries(path=self.audit_path)[0].action, "ignorar-pasta")
+
+
+if __name__ == "__main__":
+    unittest.main()

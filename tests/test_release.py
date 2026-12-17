@@ -151,6 +151,31 @@ class ReleaseWorkflowTests(unittest.TestCase):
             self.assertIn(f"publicar\\{name}", workflow)
 
 
+class PinnedDependencyTests(unittest.TestCase):
+    """O que os testes do GitHub usam é exatamente o que vai no instalador."""
+
+    def test_constraints_match_packaging_and_are_used_everywhere(self) -> None:
+        try:
+            import tomllib
+        except ImportError:  # Python 3.10
+            self.skipTest("tomllib precisa do Python 3.11+")
+
+        pins = {}
+        for line in (ROOT / "constraints.txt").read_text(encoding="utf-8").splitlines():
+            line = line.split("#", 1)[0].strip()
+            if line:
+                name, version = line.split("==")
+                pins[name.lower()] = version
+        project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        for requirement in project["project"]["optional-dependencies"]["packaging"]:
+            name, version = requirement.split("==")
+            self.assertEqual(pins[name.lower()], version, name)
+        for runtime in project["project"]["dependencies"]:
+            self.assertIn("<", runtime, f"{runtime} precisa de limite de versão maior")
+        for path in (".github/workflows/testes.yml", ".github/workflows/release.yml", "build.bat"):
+            self.assertIn("-c constraints.txt", (ROOT / path).read_text(encoding="utf-8"), path)
+
+
 class InstallerScriptTests(unittest.TestCase):
     def setUp(self) -> None:
         self.raw = (ROOT / "installer" / "gguard.iss").read_bytes()

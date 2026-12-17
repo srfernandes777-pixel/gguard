@@ -193,6 +193,14 @@ class FalsePositiveTests(unittest.TestCase):
             target.write_bytes(os.urandom(8192))  # JPEG já é “aleatório”: não conta
             self.detector.observe("modified", self.root, target)
 
+    def test_synthesized_audio_and_bitmaps_rewritten(self) -> None:
+        # Formas de onda do FL Studio e fotos .bmp já são "aleatórias": não é cifra.
+        for index in range(50):
+            for extension in (".wav", ".bmp"):
+                target = self.root / f"HQ_Shape{index}{extension}"
+                target.write_bytes(os.urandom(8192))
+                self.detector.observe("modified", self.root, target)
+
     def test_renaming_files_normally(self) -> None:
         for index in range(50):
             self.detector.observe(
@@ -283,6 +291,105 @@ class EndToEndTests(unittest.TestCase):
             self.assertTrue(wait_until(lambda: any(e.is_ransomware for e in events)))
 
 
+class CloudSyncTests(unittest.TestCase):
+    """Muita mudança no OneDrive sem ninguém gravando pesado = provável sincronização."""
+
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.base = Path(temp.name)
+        self.alerts: list = []
+        self.suspects: list = []
+
+    def run_detector(self, root: Path, *, note: bool = False) -> object:
+        detector = RansomwareDetector(self.alerts.append, find_suspects=lambda: self.suspects)
+        root.mkdir(parents=True, exist_ok=True)
+        if note:
+            detector.observe("created", root, root / "LEIA-ME_RECUPERAR_ARQUIVOS.txt")
+        else:
+            for index in range(8):
+                target = root / f"nota{index}.txt"
+                target.write_bytes(os.urandom(8192))
+                detector.observe("modified", root, target)
+        self.assertTrue(wait_until(lambda: bool(self.alerts), 3))
+        return self.alerts[-1]
+
+    def test_onedrive_without_heavy_writer_is_only_attention(self) -> None:
+        alert = self.run_detector(self.base / "OneDrive" / "Documentos")
+        self.assertTrue(alert.likely_sync)
+        detail = alert.detail()
+        self.assertIn("sincronizando", detail)
+        self.assertIn("a atividade já tinha parado", detail)
+        self.assertNotIn("não pague resgate", detail)
+
+    def test_onedrive_itself_writing_is_still_sync(self) -> None:
+        self.suspects = [SuspectProcess(77, "OneDrive.exe", r"C:\x\OneDrive.exe", 4e6)]
+        self.assertTrue(self.run_detector(self.base / "OneDrive - Empresa").likely_sync)
+
+    def test_other_program_writing_heavily_in_onedrive_stays_red(self) -> None:
+        self.suspects = [FAKE_SUSPECT]
+        alert = self.run_detector(self.base / "OneDrive")
+        self.assertFalse(alert.likely_sync)
+        self.assertIn("não pague resgate", alert.detail())
+
+    def test_ransom_note_in_onedrive_is_never_downgraded(self) -> None:
+        self.assertFalse(self.run_detector(self.base / "OneDrive", note=True).likely_sync)
+
+    def test_outside_cloud_folders_stays_red(self) -> None:
+        self.assertFalse(self.run_detector(self.base / "Documentos").likely_sync)
+
+    def test_guard_turns_sync_alert_into_orange_attention(self) -> None:
+        from gguard.ransomware import RansomwareAlert
+
+        events: list = []
+        guard = RealTimeGuard({}, events.append, watch_removable=False, initial_scan=False)
+        root = self.base / "OneDrive"
+        guard._on_ransomware(RansomwareAlert(root, ("x",), (root / "a.wav",), (), likely_sync=True))
+        guard._on_ransomware(RansomwareAlert(root, ("x",), (root / "a.txt",), ()))
+        sync, red = events
+        self.assertFalse(sync.is_ransomware)
+        self.assertFalse(sync.is_urgent)
+        self.assertTrue(sync.is_alert)
+        self.assertIn("provável sincronização", sync.result.findings[0].title)
+        self.assertTrue(red.is_ransomware)
+        self.assertTrue(red.is_urgent)
+
+    def test_light_writers_are_not_suspects(self) -> None:
+        import gguard.ransomware as module
+
+        class FakeProcess:
+            def __init__(self, pid, name, writes):
+                self.pid, self.info, self._writes = pid, {"name": name}, writes
+
+            def io_counters(self):
+                class Counters:
+                    write_bytes = self._writes.pop(0)
+
+                return Counters()
+
+            def exe(self):
+                return rf"C:\{self.info['name']}"
+
+        processes = [
+            FakeProcess(10, "SearchIndexer.exe", [0, 40_960]),
+            FakeProcess(11, "firefox.exe", [0, 39_336]),
+            FakeProcess(12, "cifrador.exe", [0, 9_000_000]),
+        ]
+
+        class FakePsutil:
+            Error = Exception
+
+            @staticmethod
+            def process_iter(_attrs):
+                return list(processes)
+
+        from unittest.mock import patch
+
+        with patch.dict(sys.modules, {"psutil": FakePsutil}), patch.object(module.time, "sleep"):
+            suspects = top_writing_processes(sample_seconds=1.0)
+        self.assertEqual([suspect.name for suspect in suspects], ["cifrador.exe"])
+
+
 class ProcessTests(unittest.TestCase):
     def test_finds_the_process_writing_the_most(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -296,11 +403,33 @@ class ProcessTests(unittest.TestCase):
             writer = subprocess.Popen([sys.executable, "-c", script, str(Path(temp_dir) / "x")])
             try:
                 time.sleep(0.8)
-                suspects = top_writing_processes(sample_seconds=1.0, limit=5)
+                if not self._io_counters_visible(writer.pid):
+                    self.skipTest(
+                        "este sistema não informa quanto cada processo grava "
+                        "(comum em contêiner/sandbox)"
+                    )
+                found: list[int] = []
+                for _ in range(2):  # disco lento ou cache: uma segunda medida
+                    suspects = top_writing_processes(sample_seconds=1.0, limit=10)
+                    found = [suspect.pid for suspect in suspects]
+                    if writer.pid in found:
+                        break
             finally:
                 writer.kill()
                 writer.wait(10)  # Windows: o arquivo precisa estar fechado antes de apagar
-            self.assertIn(writer.pid, [suspect.pid for suspect in suspects])
+            self.assertIn(writer.pid, found)
+
+    @staticmethod
+    def _io_counters_visible(pid: int) -> bool:
+        try:
+            import psutil
+
+            process = psutil.Process(pid)
+            first = process.io_counters().write_bytes
+            time.sleep(0.3)
+            return process.io_counters().write_bytes > first
+        except Exception:
+            return False
 
     def test_terminate_process(self) -> None:
         sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])

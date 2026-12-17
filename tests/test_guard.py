@@ -198,9 +198,6 @@ class RealObserverTests(unittest.TestCase):
             self.assertEqual(events[0].result.path.name, "instalador.exe")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class WholeComputerTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -293,3 +290,7 @@ class InitialScanTests(unittest.TestCase):
             self.assertEqual(summary.alerts, 1)
             self.assertEqual([e.source for e in events], ["inicial"])
             self.assertTrue(events[0].is_suspicious)
+
+
+if __name__ == "__main__":
+    unittest.main()

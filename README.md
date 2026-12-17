@@ -102,6 +102,11 @@ fixo (`GGUARD-Instalador.exe` e `GGUARD-Portatil.zip`), então o link
 `…/releases/latest/download/GGUARD-Instalador.exe` sempre baixa a versão mais nova. Em **Actions → Release → Run
 workflow** dá para só gerar os arquivos para baixar, sem publicar.
 
+As versões exatas das bibliotecas ficam em `constraints.txt`. Os testes do
+GitHub, o Release e o `build.bat` instalam com elas, então o instalador sai com as
+mesmas versões que passaram nos testes. Para atualizar uma biblioteca, troque em
+`constraints.txt` e no extra `packaging` do `pyproject.toml` e rode os testes.
+
 ### Detalhes do build
 
 Com Python instalado, execute `build.bat` na raiz do projeto. O script prepara
@@ -301,13 +306,25 @@ fazem isso. O alerta exige sinais típicos de criptografia em massa, dentro de
 | Arquivo-isca alterado, renomeado ou apagado (imediato) | ver abaixo |
 
 Extensões acrescentadas por programas comuns (`.bak`, `.zip`, `.7z`, `.old`,
-`.part`…) e as pastas `.git`, `node_modules` e caches não contam.
+`.part`…) e as pastas `.git`, `node_modules` e caches não contam. Áudio e
+imagens (`.wav`, `.bmp`, `.jpg`…) também não entram na regra do conteúdo
+embaralhado: um som sintetizado ou uma foto já são “aleatórios” por natureza.
+
+**Pastas de nuvem (OneDrive, Google Drive, Dropbox):** quando muitos arquivos
+mudam de uma vez lá dentro e nenhum outro programa está gravando pesado (só o
+próprio OneDrive, ou ninguém), o aviso vira **atenção** (laranja): “provável
+sincronização”, com a dica de abrir um dos arquivos para conferir. Se outro
+programa estiver gravando muito, continua sendo o alerta vermelho de ransomware.
+Bilhete de resgate e arquivo-isca mexido são **sempre** vermelhos, em qualquer
+pasta.
 
 Quando dispara, o GGUARD:
 
 1. mede durante 1 segundo **quais processos mais gravam no disco** (o aviso de
    arquivo do Windows não diz quem fez a mudança, então este é o “provável
-   culpado”);
+   culpado”). Quem grava menos de 512 KB/s (cache do navegador, indexação de
+   busca do Windows) não entra na lista; se ninguém estiver gravando pesado, o
+   alerta diz que a atividade já tinha parado;
 2. deixa a aranha **vermelha**, mostra uma notificação e abre a janela
    **Possível ransomware** com os sinais, os arquivos afetados e os processos;
 3. oferece **Encerrar processo selecionado…** (sempre com confirmação);
@@ -516,6 +533,11 @@ bypass”, “AMSI bypass”). As palavras da **sua** lista
   plugins e projetos do FL Studio, deixam de ser analisadas pela guarda, pela
   verificação ao ligar e pela agendada. A proteção contra ransomware continua
   valendo nelas.
+
+- **Pela Auditoria:** clique com o botão direito num alerta para isolar,
+  confiar, ignorar a pasta, abrir o local do arquivo ou ver os detalhes. Para
+  confiar, o GGUARD confere o arquivo de novo: se ele mudou depois do alerta,
+  pede para analisar outra vez antes.
 
 Cada escolha entra na **Auditoria**.
 

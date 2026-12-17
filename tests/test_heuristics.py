@@ -131,9 +131,6 @@ class HeuristicTests(unittest.TestCase):
         self.assertEqual(report.results[0].status, ScanStatus.UNCLASSIFIED)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class SuspiciousNameTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -270,3 +267,7 @@ class SecurityWordsOptionTests(unittest.TestCase):
             with mock_patch("builtins.print"):
                 self.assertEqual(main(["scan", str(target)]), 0)
                 self.assertEqual(main(["scan", str(target), "--palavras-seguranca"]), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

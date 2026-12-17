@@ -27,6 +27,7 @@ from .heuristics import (
     ALTA,
     BIDI_CHARACTERS,
     EXECUTABLE_EXTENSIONS,
+    MEDIA,
     SCRIPT_EXTENSIONS,
     suspicious_name_words,
 )
@@ -666,17 +667,26 @@ class RealTimeGuard:
         return replace(result, findings=(*result.findings, finding)), (process,)
 
     def _on_ransomware(self, alert: RansomwareAlert) -> None:
+        name = alert.root.name or str(alert.root)
+        if alert.likely_sync:
+            # Atenção (laranja), sem a janela vermelha: provável sincronização.
+            finding = HeuristicFinding(
+                "ransomware-sincronizacao",
+                MEDIA,
+                f"Muitos arquivos mudando de uma vez em “{name}” (provável sincronização)",
+                alert.detail(),
+            )
+        else:
+            finding = HeuristicFinding(
+                "ransomware",
+                ALTA,
+                f"Possível ransomware criptografando “{name}”",
+                alert.detail(),
+            )
         result = FileScanResult(
             path=alert.root,
             status=ScanStatus.SUSPICIOUS,
-            findings=(
-                HeuristicFinding(
-                    "ransomware",
-                    ALTA,
-                    f"Possível ransomware criptografando “{alert.root.name or alert.root}”",
-                    alert.detail(),
-                ),
-            ),
+            findings=(finding,),
         )
         self._emit(result, processes=alert.suspects)
 

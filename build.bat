@@ -31,7 +31,7 @@ if not exist ".venv\Scripts\python.exe" (
 )
 
 set "PYTHON=.venv\Scripts\python.exe"
-%PYTHON% -m pip install --no-cache-dir -e ".[packaging]"
+%PYTHON% -m pip install --no-cache-dir -c constraints.txt -e ".[packaging]"
 if errorlevel 1 (
     echo Failed to install GGUARD build dependencies.
     goto :failed
